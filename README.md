@@ -180,7 +180,7 @@ Rows decided this way are marked `calibrated`; rows that still rely on the rough
 phonoweave new-session ~/PhonoWeaveSessions --layers C4
 ```
 
-creates a recording session with a probe list (the supplement page of `phonoweave gui` has the same as a button) (about 65 lines of eight syllables) that gives every onset context and every VC final class at least eight tokens. Record it on the supplement page of `phonoweave gui`, chanting one syllable per metronome beat. Then
+creates a recording session with a probe list (the supplement page of `phonoweave-gui --page supplement` has the same as a button) (about 65 lines of eight syllables) that gives every onset context and every VC final class at least eight tokens. Record it on the supplement page of `phonoweave-gui`, chanting one syllable per metronome beat. Then
 
 ```bash
 phonoweave adapt ~/PhonoWeaveSessions/session_YYYYMMDD_HHMMSS
