@@ -69,9 +69,23 @@ def load_judge_verdicts(
     return judges
 
 
+JUDGE_RULES = ("unanimous", "no-objection")
+
+
+def judges_allow_merge(verdicts: list[str | None], rule: str) -> bool:
+    if not verdicts:
+        return False
+    if rule == "unanimous":
+        return all(verdict == "mergeable" for verdict in verdicts)
+    if rule == "no-objection":
+        return "mergeable" in verdicts and "distinct" not in verdicts
+    raise ValueError(f"unknown judge rule: {rule}")
+
+
 def _with_judges(
     result: BaseContextResult,
     judges: list[dict[tuple[str, frozenset], str]],
+    rule: str = "unanimous",
 ) -> tuple[BaseContextResult, list[str]]:
     if not judges:
         return result, []
@@ -81,7 +95,7 @@ def _with_judges(
     for pair in result.pairs:
         left, right = pair.left.split(":")[-1], pair.right.split(":")[-1]
         key = (result.base_unit, frozenset((left, right)))
-        if pair.verdict != "mergeable" and all(judge.get(key) == "mergeable" for judge in judges):
+        if pair.verdict != "mergeable" and judges_allow_merge([judge.get(key) for judge in judges], rule):
             pair = replace(pair, verdict="mergeable")
             merged.append(f"{left}+{right}")
         pairs[frozenset((left, right))] = pair
@@ -95,6 +109,7 @@ def apply_calibrated_initials(
     inventory: SynthesisInventory,
     contexts: ContextSplitAnalysis,
     judges: list[dict[tuple[str, frozenset], str]] | None = None,
+    rule: str = "unanimous",
 ) -> tuple[SynthesisInventory, list[str]]:
     by_base: dict[str, list[SynthesisUnit]] = {}
     for unit in inventory.units:
@@ -107,7 +122,7 @@ def apply_calibrated_initials(
         if any(unit.decision != "unresolved" for unit in current) or result is None or not result.tested:
             units.extend(current)
             continue
-        result, judged = _with_judges(result, judges or [])
+        result, judged = _with_judges(result, judges or [], rule)
         complete = all(pair.verdict in {"distinct", "mergeable"} for pair in result.pairs)
         confidence = "calibrated" if complete else "calibrated_partial"
         decision = "calibrated_split" if len(result.clusters) > 1 else "calibrated_merge"
@@ -128,6 +143,7 @@ def apply_calibrated_initials(
                 )
             )
         groups = " | ".join("+".join(cluster) for cluster in result.clusters)
-        judged_text = f"; merged by every judge: {', '.join(judged)}" if judged else ""
+        reason = "every judge" if rule == "unanimous" else "judges without objection"
+        judged_text = f"; merged by {reason}: {', '.join(judged)}" if judged else ""
         notes.append(f"{base}: {groups} ({confidence}{judged_text})")
     return replace(inventory, units=tuple(units)), notes

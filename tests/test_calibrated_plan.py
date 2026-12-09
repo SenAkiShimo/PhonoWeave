@@ -101,3 +101,15 @@ def test_judges_that_failed_their_control_are_ignored(tmp_path) -> None:
     judges = load_judge_verdicts([good, bad], rejected)
     assert len(judges) == 1
     assert rejected == ["bad.json"]
+
+
+def test_judge_rules() -> None:
+    from phonoweave.calibrated_plan import judges_allow_merge
+
+    assert judges_allow_merge(["mergeable", "mergeable"], "unanimous")
+    assert not judges_allow_merge(["mergeable", "unclear"], "unanimous")
+    assert judges_allow_merge(["mergeable", "unclear"], "no-objection")
+    assert judges_allow_merge(["mergeable", None], "no-objection")
+    assert not judges_allow_merge(["mergeable", "distinct"], "no-objection")
+    assert not judges_allow_merge(["unclear", "unclear"], "no-objection")
+    assert not judges_allow_merge([], "no-objection")

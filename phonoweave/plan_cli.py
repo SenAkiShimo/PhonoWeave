@@ -101,6 +101,13 @@ def main(argv: list[str]) -> int:
         help="with --calibrated: JSON files from phonoweave judge; a context pair is merged "
         "when every file calls it mergeable",
     )
+    parser.add_argument(
+        "--judge-rule",
+        choices=("unanimous", "no-objection"),
+        default="unanimous",
+        help="unanimous: every judge calls the pair mergeable; no-objection: at least one "
+        "judge calls it mergeable and none calls it distinct",
+    )
     add_reclist_arguments(parser)
     args = parser.parse_args(argv)
     if args.judge_results and not args.calibrated:
@@ -155,6 +162,7 @@ def main(argv: list[str]) -> int:
             inventory,
             analyze_context_splits(args.voicebank, seed=args.seed),
             judges,
+            args.judge_rule,
         )
         calibrated_notes[:0] = [
             f"judge result {name} ignored: the judge failed its known-different control"
@@ -254,6 +262,7 @@ def main(argv: list[str]) -> int:
                 "transition evidence": "on" if args.transition_evidence else "off",
                 "single-layer evidence": "on" if args.single_layer_evidence else "off",
                 "calibrated": "on" if args.calibrated else "off",
+                "judge rule": args.judge_rule if args.judge_results else "none",
                 **(
                     {"inventory": ", ".join(path.name for path in args.inventory)}
                     if args.inventory
