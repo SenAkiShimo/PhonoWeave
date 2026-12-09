@@ -57,7 +57,7 @@ def _payload(
         "initial_calibration": _calibration(contexts.calibration) if contexts else None,
         "initials": [],
         "tail_calibration": _calibration(tails.calibration),
-        "tails": {"samples": tails.samples, "skipped": tails.skipped, "groups": []},
+        "tails": {"source": tails.source, "samples": tails.samples, "skipped": tails.skipped, "groups": []},
     }
     for item in consonants:
         result = contexts.bases.get(item.base_unit) if contexts else None
@@ -125,7 +125,7 @@ def _yaml(payload: dict) -> str:
         _yaml_pairs(lines, item["pairs"], "    ")
     _yaml_calibration(lines, "tail_calibration", payload["tail_calibration"])
     tails = payload["tails"]
-    lines.extend(["tails:", f"  samples: {tails['samples']}", f"  skipped: {tails['skipped']}", "  groups:"])
+    lines.extend(["tails:", f"  source: {tails['source']}", f"  samples: {tails['samples']}", f"  skipped: {tails['skipped']}", "  groups:"])
     for group in tails["groups"]:
         lines.append(f"    - group: {_yaml_scalar(group['group'])}")
         lines.append("      units:")
@@ -188,7 +188,8 @@ def _print_report(payload: dict) -> None:
                     print(f"        {_pair_text(pair)}")
     tails = payload["tails"]
     print()
-    print(f"Vowel tails (samples={tails['samples']}, skipped={tails['skipped']})")
+    source = "VC entries" if tails["source"] == "vc" else "end of CV entries"
+    print(f"Vowel tails from {source} (samples={tails['samples']}, skipped={tails['skipped']})")
     for group in tails["groups"]:
         units = "  ".join(
             unit["id"] + ("(" + "+".join(unit["finals"]) + ")" if len(unit["finals"]) > 1 else "")
@@ -212,6 +213,12 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--tails-only", action="store_true", help="skip the (slow) initial analysis")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument(
+        "--tail-source",
+        choices=("auto", "vc", "cv"),
+        default="auto",
+        help="auto uses VC entries when the voicebank has them",
+    )
     args = parser.parse_args(argv)
 
     voicebank = args.voicebank.expanduser().resolve()
@@ -229,7 +236,7 @@ def main(argv: list[str]) -> int:
                 item = replace(item, basis="no_observations", confidence="none")
             consonants.append(item)
     print("Analyzing vowel tails...", file=sys.stderr, flush=True)
-    tails = analyze_vowel_tails(voicebank, seed=args.seed)
+    tails = analyze_vowel_tails(voicebank, seed=args.seed, source=args.tail_source)
 
     payload = _payload(voicebank, consonants, contexts, tails)
     output = args.output.expanduser().resolve()

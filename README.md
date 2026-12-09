@@ -159,6 +159,8 @@ Evidential decisions are reported unchanged. Unresolved initials and all vowel-t
 - known-different pairs (for example `s`/`sh`, `a`/`i`) set the scale, and a pair is `mergeable` only when its difference is confidently below 35% of that scale;
 - anything in between is `unclear` and kept separate. If the known-different pairs are not separable, the voicebank is reported as uncalibrated and the rough policy is used.
 
+Vowel tails are taken from the voicebank's VC entries when it has them (the last 50 ms of the vowel before the consonant, grouped by the voicebank's own VC final labels); otherwise from the end of CV entries. `--tail-source` overrides the choice.
+
 Rows decided this way are marked `calibrated`; rows that still rely on the rough policy are marked `rough`. No listening test is involved. Working decisions exist so that a complete recording scheme can be compiled early; they are not perceptually validated.
 
 Lower-level diagnostic commands remain available for supported Mandarin contrasts:

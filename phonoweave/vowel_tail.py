@@ -17,6 +17,7 @@ from .contrast_calibration import (
     cluster_labels,
     group_by_stratum,
 )
+from .bank_audit import classify
 from .mandarin import collect_observations, normalize_alias, structure_for
 from .oto import OtoEntry, load_voicebank
 from .prefixmap import affix_pairs, load_prefix_maps
@@ -45,6 +46,8 @@ TAIL_MS = 50.0
 TAIL_ENERGY_RATIO = 0.3
 MIN_FRAME_MS = 10.0
 RELATIVE_FLOOR = 1e-5
+MIN_VC_SAMPLES = 50
+MIN_VC_VOWEL_MS = 60.0
 
 
 @dataclass(frozen=True)
@@ -72,6 +75,7 @@ class TailGroupResult:
 @dataclass(frozen=True)
 class VowelTailAnalysis:
     voicebank: Path
+    source: str
     samples: int
     skipped: int
     calibration: Calibration
@@ -93,6 +97,38 @@ def _group_of(final: str) -> str | None:
         if final in finals:
             return name
     return None
+
+
+def tail_group(label: str) -> str:
+    known = _group_of(label)
+    if known is not None:
+        return known
+    if label in {"ir", "i_retroflex"}:
+        return "i_retroflex"
+    if label in {"i0", "i_dental"}:
+        return "i_dental"
+    stem = label.rstrip("0123456789")
+    if stem == "er":
+        return "er"
+    if stem.endswith("ng"):
+        return "ng"
+    if stem.endswith("n"):
+        return "n"
+    if stem in {"o", "uo"}:
+        return "o"
+    if stem.endswith(("u", "ao")):
+        return "u"
+    if stem.endswith("i"):
+        return "i"
+    if stem.endswith("a"):
+        return "a"
+    if stem == "e":
+        return "e"
+    if stem.endswith("e"):
+        return "ê"
+    if stem in {"v", "ü"}:
+        return "v"
+    return stem
 
 
 def _mel_filterbank(sample_rate: int, n_fft: int, bands: int = 40) -> np.ndarray:
@@ -164,6 +200,26 @@ def _tail_window(entry: OtoEntry, audio: np.ndarray, sample_rate: int) -> tuple[
     return tail_end - TAIL_MS, tail_end
 
 
+def _vc_window(entry: OtoEntry, audio: np.ndarray, sample_rate: int) -> tuple[float, float] | None:
+    start = max(entry.offset, 0.0)
+    boundary = min(entry.offset + entry.preutterance, 1000.0 * len(audio) / sample_rate)
+    if boundary - start < MIN_VC_VOWEL_MS:
+        return None
+    step = int(0.01 * sample_rate)
+    first = int(start * sample_rate / 1000.0)
+    last = int(boundary * sample_rate / 1000.0)
+    rms = np.array([
+        np.sqrt(np.mean(audio[i:i + step] ** 2)) for i in range(first, last - step + 1, step)
+    ])
+    if len(rms) == 0:
+        return None
+    voiced = np.nonzero(rms >= TAIL_ENERGY_RATIO * np.max(rms))[0]
+    tail_end = start + 10.0 * (voiced[-1] + 1)
+    if tail_end - start < TAIL_MS:
+        return None
+    return tail_end - TAIL_MS, tail_end
+
+
 def _stratum(root: Path, entry: OtoEntry, affixes) -> str:
     directory = entry.oto_path.parent
     oto_set = "." if directory == root else str(directory.relative_to(root))
@@ -211,9 +267,63 @@ def collect_tail_samples(root: Path) -> tuple[list[TailSample], int]:
     return samples, skipped
 
 
-def analyze_vowel_tails(root: Path, seed: int = 0) -> VowelTailAnalysis:
+def collect_vc_tail_samples(root: Path) -> tuple[list[TailSample], int]:
     root = root.expanduser().resolve()
-    samples, skipped = collect_tail_samples(root)
+    entries, _ = load_voicebank(root)
+    entries = [entry for entry in entries if entry.wav_path.exists()]
+    affixes = affix_pairs(load_prefix_maps(root))
+
+    samples: list[TailSample] = []
+    skipped = 0
+    cache: dict[Path, tuple[np.ndarray, int]] = {}
+    for entry in entries:
+        parsed = classify(normalize_alias(entry.alias, affixes))
+        if parsed is None or parsed[0] != "vc":
+            continue
+        label = parsed[1][0]
+        try:
+            if entry.wav_path not in cache:
+                cache.clear()
+                cache[entry.wav_path] = read_wav(entry.wav_path)
+            audio, sample_rate = cache[entry.wav_path]
+            window = _vc_window(entry, audio, sample_rate)
+            if window is None:
+                skipped += 1
+                continue
+            start = int(window[0] * sample_rate / 1000.0)
+            end = int(window[1] * sample_rate / 1000.0)
+            vector = mel_cepstrum(audio[max(start, 0):end], sample_rate)
+        except (AudioReadError, ValueError):
+            skipped += 1
+            continue
+        samples.append(TailSample(final=label, stratum=_stratum(root, entry, affixes), vector=vector))
+    return samples, skipped
+
+
+def _grouped_labels(labels) -> list[tuple[str, tuple[str, ...]]]:
+    order = {final: index for index, final in enumerate(f for finals in TAIL_GROUPS.values() for f in finals)}
+    groups: dict[str, list[str]] = defaultdict(list)
+    for label in labels:
+        groups[tail_group(label)].append(label)
+    names = list(TAIL_GROUPS) + sorted(name for name in groups if name not in TAIL_GROUPS)
+    return [
+        (name, tuple(sorted(groups[name], key=lambda label: (order.get(label, len(order)), label))))
+        for name in names
+        if groups.get(name)
+    ]
+
+
+def analyze_vowel_tails(root: Path, seed: int = 0, source: str = "auto") -> VowelTailAnalysis:
+    root = root.expanduser().resolve()
+    samples: list[TailSample] = []
+    skipped = 0
+    if source in {"auto", "vc"}:
+        samples, skipped = collect_vc_tail_samples(root)
+    if source == "cv" or (source == "auto" and len(samples) < MIN_VC_SAMPLES):
+        source = "cv"
+        samples, skipped = collect_tail_samples(root)
+    else:
+        source = "vc"
     rng = np.random.default_rng(seed)
     counts: dict[str, int] = defaultdict(int)
     for sample in samples:
@@ -223,10 +333,7 @@ def analyze_vowel_tails(root: Path, seed: int = 0) -> VowelTailAnalysis:
     calibration = calibrate(data, POSITIVE_CONTROLS, rng, choose_subsample(data))
 
     groups = []
-    for name, finals in TAIL_GROUPS.items():
-        observed = tuple(final for final in finals if counts.get(final))
-        if not observed:
-            continue
+    for name, observed in _grouped_labels(counts):
         comparisons = len(observed) * (len(observed) - 1) // 2
         pair_results = {
             frozenset((left, right)): calibrated_pair(data, left, right, calibration, rng, comparisons)
@@ -244,6 +351,7 @@ def analyze_vowel_tails(root: Path, seed: int = 0) -> VowelTailAnalysis:
         )
     return VowelTailAnalysis(
         voicebank=root,
+        source=source,
         samples=len(samples),
         skipped=skipped,
         calibration=calibration,

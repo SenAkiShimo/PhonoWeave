@@ -150,3 +150,41 @@ def test_tail_reflects_end_state_not_nucleus(tmp_path: Path) -> None:
 
     assert [unit.finals for unit in groups["i"].units] == [("i", "ai", "ei")]
     assert sorted(unit.finals for unit in groups["u"].units) == [("ao",), ("u",)]
+
+
+VC_CONSONANTS = ("b", "p", "d", "t", "g", "k", "m", "n", "l", "h", "s", "sh")
+
+
+def _build_vc_bank(root: Path, seed: int = 400) -> None:
+    rng = np.random.default_rng(seed)
+    for folder, f0 in (("low", 180.0), ("mid", 240.0), ("high", 300.0)):
+        directory = root / folder
+        directory.mkdir(parents=True)
+        lines = []
+        for label, (nucleus, end) in DIPHTHONGS.items():
+            for consonant in VC_CONSONANTS:
+                vowel = _diphthong(nucleus, end, f0, rng)[: int(0.36 * SR)]
+                closure = 0.002 * rng.standard_normal(int(0.08 * SR))
+                name = f"{label}_{consonant}.wav"
+                _write(directory / name, np.concatenate([vowel, closure]))
+                lines.append(f"{name}={label} {consonant},100,300,-420,260,30")
+        (directory / "oto.ini").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def test_tail_group_reads_voicebank_labels() -> None:
+    from phonoweave.vowel_tail import tail_group
+
+    assert tail_group("en0") == "n"
+    assert tail_group("ir") == "i_retroflex"
+    assert tail_group("i0") == "i_dental"
+    assert tail_group("uo") == "o"
+    assert tail_group("iao") == "u"
+
+
+def test_vc_entries_are_preferred_and_compared_at_the_consonant(tmp_path: Path) -> None:
+    _build_vc_bank(tmp_path)
+    result = analyze_vowel_tails(tmp_path)
+    assert result.source == "vc"
+    groups = {group.group: group for group in result.groups}
+    assert [unit.finals for unit in groups["i"].units] == [("i", "ai", "ei")]
+    assert sorted(unit.finals for unit in groups["u"].units) == [("ao",), ("u",)]
