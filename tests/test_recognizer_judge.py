@@ -55,3 +55,10 @@ def test_scalar_judges_use_the_same_substitution_framework(tmp_path: Path) -> No
     result = analyze_recognizer(tmp_path, SharpnessJudge(), bases={"s", "f"}, max_targets=4, donors=2)
     assert result.positive_scale is not None
     assert {pair.verdict for pair in result.bases["f"].pairs} <= {"mergeable", "unclear"}
+
+
+def test_cosine_distance() -> None:
+    from phonoweave.recognizer_judge import cosine_distance
+
+    assert cosine_distance(np.array([1.0, 0.0]), np.array([2.0, 0.0])) == 0.0
+    assert abs(cosine_distance(np.array([1.0, 0.0]), np.array([0.0, 1.0])) - 1.0) < 1e-12

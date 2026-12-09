@@ -68,6 +68,49 @@ def _patch_torchaudio() -> None:
             setattr(torchaudio, name, lambda *args, **kwargs: None)
 
 
+class EmbeddingJudge:
+    def __init__(self, model: str = DEFAULT_MODEL, device: str | None = None, layer: int | None = None) -> None:
+        import os
+
+        os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+        import torch
+        from transformers import Wav2Vec2FeatureExtractor, Wav2Vec2Model
+
+        self._torch = torch
+        if device is None:
+            device = "mps" if torch.backends.mps.is_available() else "cpu"
+        self.device = device
+        self.extractor = Wav2Vec2FeatureExtractor.from_pretrained(model)
+        self.model = Wav2Vec2Model.from_pretrained(model).to(device).eval()
+        self.rate = self.extractor.sampling_rate
+        layers = self.model.config.num_hidden_layers
+        self.layer = layer if layer is not None else layers // 2
+
+    def represent(self, audio: np.ndarray, sample_rate: int, boundary: int) -> np.ndarray:
+        if sample_rate != self.rate:
+            positions = np.arange(0, len(audio), sample_rate / self.rate)
+            audio = np.interp(positions, np.arange(len(audio)), audio)
+            boundary = int(boundary * self.rate / sample_rate)
+        inputs = self.extractor(audio, sampling_rate=self.rate, return_tensors="pt")
+        with self._torch.no_grad():
+            output = self.model(inputs.input_values.to(self.device), output_hidden_states=True)
+        states = output.hidden_states[self.layer][0].cpu().numpy()
+        frames_per_second = len(states) / (len(audio) / self.rate)
+        seconds = boundary / self.rate + WINDOW_AFTER_BOUNDARY_MS / 1000.0
+        frames = max(1, min(len(states), int(round(seconds * frames_per_second))))
+        return states[:frames].mean(axis=0)
+
+    def distance(self, original: np.ndarray, substituted: np.ndarray) -> float:
+        return cosine_distance(original, substituted)
+
+
+def cosine_distance(a: np.ndarray, b: np.ndarray) -> float:
+    denominator = float(np.linalg.norm(a) * np.linalg.norm(b))
+    if denominator <= 0:
+        return 0.0
+    return 1.0 - float(np.dot(a, b)) / denominator
+
+
 class SingMOSJudge:
     def __init__(self, model: str = "singmos_pro", device: str | None = None) -> None:
         import torch

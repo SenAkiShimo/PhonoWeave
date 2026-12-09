@@ -49,10 +49,18 @@ def _context_keys(base: str, label: str) -> tuple[str, ...]:
     return (f"internal:{family}", f"initial:{family}")
 
 
-def load_judge_verdicts(paths: list[Path]) -> list[dict[tuple[str, frozenset], str]]:
+def load_judge_verdicts(
+    paths: list[Path],
+    rejected: list[str] | None = None,
+) -> list[dict[tuple[str, frozenset], str]]:
     judges = []
     for path in paths:
         payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        scale = payload.get("positive_scale")
+        if scale is None or scale <= 0:
+            if rejected is not None:
+                rejected.append(Path(path).name)
+            continue
         verdicts = {}
         for base, block in payload["bases"].items():
             for pair in block["pairs"]:

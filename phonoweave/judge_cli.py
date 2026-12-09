@@ -5,7 +5,13 @@ import json
 from pathlib import Path
 import sys
 
-from .recognizer_judge import DEFAULT_MODEL, SingMOSJudge, Wav2Vec2Judge, analyze_recognizer
+from .recognizer_judge import (
+    DEFAULT_MODEL,
+    EmbeddingJudge,
+    SingMOSJudge,
+    Wav2Vec2Judge,
+    analyze_recognizer,
+)
 
 
 def _number(value: float | None, digits: int = 4) -> str:
@@ -18,10 +24,12 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--bases", nargs="+", metavar="ONSET", help="onsets to test (default: all)")
     parser.add_argument(
         "--judge",
-        choices=("recognizer", "naturalness"),
+        choices=("recognizer", "embedding", "naturalness"),
         default="recognizer",
-        help="recognizer: phone posteriors (wav2vec2); naturalness: predicted singing MOS (SingMOS)",
+        help="recognizer: phone posteriors (wav2vec2); embedding: a middle hidden layer of the "
+        "same model; naturalness: predicted singing MOS (SingMOS)",
     )
+    parser.add_argument("--layer", type=int, help="hidden layer for --judge embedding (default: middle)")
     parser.add_argument("--model", help=f"default: {DEFAULT_MODEL} or singmos_pro")
     parser.add_argument("--device", help="cpu, mps or cuda (default: mps when available)")
     parser.add_argument("--max-targets", type=int, default=3, help="target syllables per context and layer")
@@ -34,6 +42,9 @@ def main(argv: list[str]) -> int:
         if args.judge == "recognizer":
             model = args.model or DEFAULT_MODEL
             judge = Wav2Vec2Judge(model, args.device)
+        elif args.judge == "embedding":
+            model = args.model or DEFAULT_MODEL
+            judge = EmbeddingJudge(model, args.device, args.layer)
         else:
             model = args.model or "singmos_pro"
             judge = SingMOSJudge(model, args.device)
@@ -71,6 +82,11 @@ def main(argv: list[str]) -> int:
     print(f"Renders: {result.renders}")
     print(f"Judge: {args.judge} ({model})")
     print(f"Known-different substitution change (scale): {_number(result.positive_scale)}")
+    if result.positive_scale is None or result.positive_scale <= 0:
+        print(
+            "This judge failed its control: substituting a different onset does not change its "
+            "score more than a same-context substitution, so none of its verdicts are usable."
+        )
     print()
     for base, judgement in sorted(result.bases.items()):
         counts = ", ".join(f"{name}={count}" for name, count in sorted(judgement.counts.items()))

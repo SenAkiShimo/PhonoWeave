@@ -75,7 +75,7 @@ def test_judges_merge_only_when_all_agree(tmp_path) -> None:
         (CalibratedPair("z:plain", "z:rounded", 8, 0.76, 0.48, 0.51, "distinct"),), (("plain",), ("rounded",)))})
 
     def judge(path, verdict):
-        path.write_text(json.dumps({"bases": {"z": {"pairs": [{"left": "plain", "right": "rounded", "verdict": verdict}]}}}))
+        path.write_text(json.dumps({"positive_scale": 0.03, "bases": {"z": {"pairs": [{"left": "plain", "right": "rounded", "verdict": verdict}]}}}))
         return path
 
     agree = load_judge_verdicts([judge(tmp_path / "a.json", "mergeable"), judge(tmp_path / "b.json", "mergeable")])
@@ -86,3 +86,18 @@ def test_judges_merge_only_when_all_agree(tmp_path) -> None:
     split = load_judge_verdicts([judge(tmp_path / "a.json", "mergeable"), judge(tmp_path / "c.json", "unclear")])
     kept, _ = apply_calibrated_initials(inventory, contexts, split)
     assert [unit.id for unit in kept.units] == ["z_plain", "z_rounded"]
+
+
+def test_judges_that_failed_their_control_are_ignored(tmp_path) -> None:
+    import json
+
+    from phonoweave.calibrated_plan import load_judge_verdicts
+
+    good = tmp_path / "good.json"
+    good.write_text(json.dumps({"positive_scale": 0.03, "bases": {"z": {"pairs": [{"left": "plain", "right": "rounded", "verdict": "mergeable"}]}}}))
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps({"positive_scale": -0.003, "bases": {"z": {"pairs": [{"left": "plain", "right": "rounded", "verdict": "untested"}]}}}))
+    rejected = []
+    judges = load_judge_verdicts([good, bad], rejected)
+    assert len(judges) == 1
+    assert rejected == ["bad.json"]

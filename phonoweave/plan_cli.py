@@ -149,11 +149,17 @@ def main(argv: list[str]) -> int:
         from .context_split import analyze_context_splits
         from .vowel_tail import analyze_vowel_tails
 
+        rejected: list[str] = []
+        judges = load_judge_verdicts(args.judge_results or [], rejected)
         inventory, calibrated_notes = apply_calibrated_initials(
             inventory,
             analyze_context_splits(args.voicebank, seed=args.seed),
-            load_judge_verdicts(args.judge_results or []),
+            judges,
         )
+        calibrated_notes[:0] = [
+            f"judge result {name} ignored: the judge failed its known-different control"
+            for name in rejected
+        ]
         syllables, tail_changes = apply_tail_mapping(
             syllables, tail_mapping(analyze_vowel_tails(args.voicebank, seed=args.seed))
         )
