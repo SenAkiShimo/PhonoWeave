@@ -9,6 +9,12 @@ dependencies = [
   "numpy>=2.0",
 ]
 
+[project.optional-dependencies]
+judges = [
+  "torch",
+  "transformers",
+]
+
 [project.urls]
 Repository = "https://github.com/SenAkiShimo/PhonoWeave"
 Issues = "https://github.com/SenAkiShimo/PhonoWeave/issues"

@@ -161,6 +161,15 @@ Evidential decisions are reported unchanged. Unresolved initials and all vowel-t
 
 Vowel tails are taken from the voicebank's VC entries when it has them (the last 50 ms of the vowel before the consonant, grouped by the voicebank's own VC final labels); otherwise from the end of CV entries. `--tail-source` overrides the choice.
 
+A phoneme recognizer can serve as a listener for substitution tests. For each target syllable the consonant is replaced by one from another token of the same context (harmless control), from the other context (the test), or from a different onset (harmful control, for example `sh` for `s`), always followed by the target's own vowel. The recognizer's phone posteriors from the consonant to 100 ms into the vowel are compared with those of the unspliced recording (Jensen-Shannon divergence). The extra change of the test substitution over the harmless one is `mergeable` when its upper bound is below 35% of the harmful change, and `distinct` when it is significantly above zero. It needs the optional dependencies:
+
+```bash
+python -m pip install -e '.[judges]'
+phonoweave judge /path/to/voicebank --bases zh ch z c --json judge.json
+```
+
+The default model is `facebook/wav2vec2-xlsr-53-espeak-cv-ft`. The judge only reports; it does not change any decision yet.
+
 `plan --calibrated` applies the same decisions to the recording list: unresolved onsets take the calibrated context groups instead of collapsing to one unit, and VC finals follow the calibrated tail groups. Onsets with an evidential decision are not changed, and the tolerance levels still apply to them.
 
 Rows decided this way are marked `calibrated`; rows that still rely on the rough policy are marked `rough`. No listening test is involved. Working decisions exist so that a complete recording scheme can be compiled early; they are not perceptually validated.
