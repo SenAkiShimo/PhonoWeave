@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import sys
 
-from .recognizer_judge import DEFAULT_MODEL, Wav2Vec2Judge, analyze_recognizer
+from .recognizer_judge import DEFAULT_MODEL, SingMOSJudge, Wav2Vec2Judge, analyze_recognizer
 
 
 def _number(value: float | None, digits: int = 4) -> str:
@@ -16,7 +16,13 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="phonoweave judge")
     parser.add_argument("voicebank", type=Path)
     parser.add_argument("--bases", nargs="+", metavar="ONSET", help="onsets to test (default: all)")
-    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument(
+        "--judge",
+        choices=("recognizer", "naturalness"),
+        default="recognizer",
+        help="recognizer: phone posteriors (wav2vec2); naturalness: predicted singing MOS (SingMOS)",
+    )
+    parser.add_argument("--model", help=f"default: {DEFAULT_MODEL} or singmos_pro")
     parser.add_argument("--device", help="cpu, mps or cuda (default: mps when available)")
     parser.add_argument("--max-targets", type=int, default=3, help="target syllables per context and layer")
     parser.add_argument("--donors", type=int, default=2, help="donor syllables per substitution")
@@ -25,15 +31,20 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
 
     try:
-        judge = Wav2Vec2Judge(args.model, args.device)
-    except ImportError:
+        if args.judge == "recognizer":
+            model = args.model or DEFAULT_MODEL
+            judge = Wav2Vec2Judge(model, args.device)
+        else:
+            model = args.model or "singmos_pro"
+            judge = SingMOSJudge(model, args.device)
+    except ImportError as error:
         print(
-            "The recognizer judge needs PyTorch and transformers: "
+            f"Missing dependency ({error.name}). Install the optional judges: "
             "python -m pip install -e '.[judges]'",
             file=sys.stderr,
         )
         return 1
-    print(f"Model: {args.model} on {judge.device}", file=sys.stderr)
+    print(f"Judge: {args.judge}, model {model} on {judge.device}", file=sys.stderr)
 
     def progress(count: int) -> None:
         print(f"  {count} renders", file=sys.stderr, flush=True)
@@ -50,6 +61,7 @@ def main(argv: list[str]) -> int:
 
     print(f"Voicebank: {result.voicebank}")
     print(f"Renders: {result.renders}")
+    print(f"Judge: {args.judge} ({model})")
     print(f"Known-different substitution change (scale): {_number(result.positive_scale)}")
     print()
     for base, judgement in sorted(result.bases.items()):
@@ -65,7 +77,8 @@ def main(argv: list[str]) -> int:
     if args.json is not None:
         payload = {
             "voicebank": str(result.voicebank),
-            "model": args.model,
+            "judge": args.judge,
+            "model": model,
             "renders": result.renders,
             "positive_scale": result.positive_scale,
             "bases": {

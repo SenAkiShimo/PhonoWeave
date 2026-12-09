@@ -13,6 +13,7 @@ dependencies = [
 judges = [
   "torch",
   "transformers",
+  "s3prl",
 ]
 
 [project.urls]

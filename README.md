@@ -168,7 +168,7 @@ python -m pip install -e '.[judges]'
 phonoweave judge /path/to/voicebank --bases zh ch z c --json judge.json
 ```
 
-The default model is `facebook/wav2vec2-xlsr-53-espeak-cv-ft`. The judge only reports; it does not change any decision yet.
+The default model is `facebook/wav2vec2-xlsr-53-espeak-cv-ft`. `--judge naturalness` runs the same substitutions through a singing MOS predictor (`singmos_pro` from South-Twilight/SingMOS, loaded with `torch.hub`) and uses the drop in predicted MOS instead. That predictor was trained on whole phrases; on single syllables only the change relative to the controls is meaningful. Judges only report; they do not change any decision yet.
 
 `plan --calibrated` applies the same decisions to the recording list: unresolved onsets take the calibrated context groups instead of collapsing to one unit, and VC finals follow the calibrated tail groups. Onsets with an evidential decision are not changed, and the tolerance levels still apply to them.
 

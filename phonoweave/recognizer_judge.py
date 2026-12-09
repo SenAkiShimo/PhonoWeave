@@ -60,6 +60,30 @@ class Wav2Vec2Judge:
         return probabilities, frames_per_second
 
 
+class SingMOSJudge:
+    def __init__(self, model: str = "singmos_pro", device: str | None = None) -> None:
+        import torch
+
+        self._torch = torch
+        if device is None:
+            device = "cpu"
+        self.device = device
+        self.rate = 16000
+        self.model = torch.hub.load("South-Twilight/SingMOS:v1.1.2", model, trust_repo=True).to(device).eval()
+
+    def represent(self, audio: np.ndarray, sample_rate: int, boundary: int) -> float:
+        if sample_rate != self.rate:
+            positions = np.arange(0, len(audio), sample_rate / self.rate)
+            audio = np.interp(positions, np.arange(len(audio)), audio)
+        wave = self._torch.tensor(audio, dtype=self._torch.float32).unsqueeze(0).to(self.device)
+        length = self._torch.tensor([wave.shape[1]], dtype=self._torch.long).to(self.device)
+        with self._torch.no_grad():
+            return float(self.model(wave, length).reshape(-1)[0])
+
+    def distance(self, original: float, substituted: float) -> float:
+        return original - substituted
+
+
 @dataclass(frozen=True)
 class CvSample:
     base_unit: str
@@ -182,16 +206,26 @@ def js_divergence(p: np.ndarray, q: np.ndarray) -> float:
 
 
 class _Scorer:
-    def __init__(self, judge: Judge, progress=None) -> None:
+    def __init__(self, judge, progress=None) -> None:
         self.judge = judge
         self.progress = progress
         self.renders = 0
-        self._original: dict[int, np.ndarray] = {}
+        self._original: dict[int, object] = {}
 
-    def original(self, sample: CvSample) -> np.ndarray:
+    def _represent(self, audio: np.ndarray, sample_rate: int, boundary: int):
+        if hasattr(self.judge, "represent"):
+            return self.judge.represent(audio, sample_rate, boundary)
+        return _distribution(self.judge, audio, sample_rate, boundary)
+
+    def _distance(self, original, substituted) -> float:
+        if hasattr(self.judge, "distance"):
+            return self.judge.distance(original, substituted)
+        return js_divergence(original, substituted)
+
+    def original(self, sample: CvSample):
         key = id(sample)
         if key not in self._original:
-            self._original[key] = _distribution(self.judge, sample.audio, sample.sample_rate, sample.boundary)
+            self._original[key] = self._represent(sample.audio, sample.sample_rate, sample.boundary)
             self.renders += 1
         return self._original[key]
 
@@ -199,7 +233,7 @@ class _Scorer:
         scores = []
         for donor in donors:
             audio, boundary = splice(target, donor)
-            scores.append(js_divergence(self.original(target), _distribution(self.judge, audio, target.sample_rate, boundary)))
+            scores.append(self._distance(self.original(target), self._represent(audio, target.sample_rate, boundary)))
             self.renders += 1
             if self.progress is not None and self.renders % 100 == 0:
                 self.progress(self.renders)
@@ -216,7 +250,7 @@ def _pick(pool: list[CvSample], exclude: CvSample, count: int, rng: np.random.Ge
 
 def analyze_recognizer(
     root: Path,
-    judge: Judge,
+    judge,
     bases: set[str] | None = None,
     max_targets: int = 3,
     donors: int = 2,

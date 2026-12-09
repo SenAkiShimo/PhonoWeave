@@ -40,3 +40,18 @@ def test_rounding_substitution_is_flagged_and_identical_contexts_merge(tmp_path:
     assert result.positive_scale is not None and result.positive_scale > 0
     assert result.bases["s"].pairs[0].verdict == "distinct"
     assert result.bases["f"].pairs[0].verdict == "mergeable"
+
+
+class SharpnessJudge:
+    def represent(self, audio, sample_rate, boundary):
+        return float(np.std(np.diff(audio[:boundary])))
+
+    def distance(self, original, substituted):
+        return abs(original - substituted)
+
+
+def test_scalar_judges_use_the_same_substitution_framework(tmp_path: Path) -> None:
+    _build_bank(tmp_path)
+    result = analyze_recognizer(tmp_path, SharpnessJudge(), bases={"s", "f"}, max_targets=4, donors=2)
+    assert result.positive_scale is not None
+    assert {pair.verdict for pair in result.bases["f"].pairs} <= {"mergeable", "unclear"}
