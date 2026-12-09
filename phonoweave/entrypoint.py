@@ -420,6 +420,10 @@ def main() -> int:
         return shuffle_main(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "transition-report":
         return transition_main(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "auto-oto":
+        from .auto_oto_cli import main as auto_oto_main
+
+        return auto_oto_main(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "judge":
         from .judge_cli import main as judge_main
 
