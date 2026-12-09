@@ -420,6 +420,10 @@ def main() -> int:
         return shuffle_main(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "transition-report":
         return transition_main(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "decide":
+        from .decide_cli import main as decide_main
+
+        return decide_main(sys.argv[2:])
 
     from .cli import main as legacy_main
 

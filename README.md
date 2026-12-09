@@ -146,6 +146,14 @@ phonoweave shuffle-control /path/to/voicebank --runs 5 -o shuffle_control.txt
 
 The table lists, per unit, the real call and the number of shuffled runs that still call a split. Splits on shuffled data are false positives of the current thresholds.
 
+Produce working decisions for every initial and vowel tail in one pass:
+
+```bash
+phonoweave decide /path/to/voicebank -o working_inventory.yaml
+```
+
+Evidential decisions are reported unchanged. Where an initial is `unresolved`, a rough policy assigns a working split (acoustic difference supported) or merge (no reliable acoustic difference); these rows are marked `confidence: rough`. Vowel tails are compared within each oto set / pitch layer, and finals expected to end in the same state are merged only when their tails cannot be told apart. Working decisions exist so that a complete recording scheme can be compiled early; they are not validated split/merge conclusions.
+
 Lower-level diagnostic commands remain available for supported Mandarin contrasts:
 
 ```bash
