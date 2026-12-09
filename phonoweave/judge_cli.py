@@ -42,7 +42,7 @@ def main(argv: list[str]) -> int:
             print(
                 f"Could not load the SingMOS predictor ({error.name}). It depends on s3prl, "
                 "which needs an older PyTorch/torchaudio than recent releases; run this judge "
-                "in an environment with Python 3.11 and torch/torchaudio 2.4.",
+                "in an environment with Python 3.11, torch/torchaudio 2.4, s3prl, scipy and librosa.",
                 file=sys.stderr,
             )
         else:
