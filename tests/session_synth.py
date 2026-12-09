@@ -10,9 +10,13 @@ from phonoweave.auto_oto import syllable_parts
 SR = 22050
 VOWELS = {"a": (850, 1300, 2700), "i": (300, 2600, 3200), "u": (350, 750, 2600), "e": (500, 1700, 2600),
           "o": (500, 900, 2700), "v": (300, 1900, 2500)}
-NOISE = {"s": (6500, 0.13), "sh": (3500, 0.13), "x": (4500, 0.13), "f": (5000, 0.11), "h": (1500, 0.09)}
-STOP = {"b": (0.04, 0.0), "d": (0.04, 0.0), "g": (0.04, 0.0), "p": (0.04, 0.07), "t": (0.04, 0.07), "k": (0.04, 0.07)}
-NASAL = {"m": 0.08, "n": 0.08, "l": 0.06}
+NOISE = {"s": (6500, 0.13), "sh": (3500, 0.13), "x": (4500, 0.13), "f": (5000, 0.11), "h": (1500, 0.09),
+         "r": (2500, 0.08)}
+AFFRICATE = {"z": (6000, 0.03), "c": (6000, 0.09), "zh": (3200, 0.03), "ch": (3200, 0.09),
+             "j": (4200, 0.03), "q": (4200, 0.09)}
+STOP = {"b": (0.04, 0.0, 800), "d": (0.04, 0.0, 4000), "g": (0.04, 0.0, 2000),
+        "p": (0.04, 0.07, 800), "t": (0.04, 0.07, 4000), "k": (0.04, 0.07, 2000)}
+NASAL = {"m": (0.08, (250, 1100, 2200)), "n": (0.08, (250, 1700, 2600)), "l": (0.06, (350, 1200, 2900))}
 
 def vowel_quality(final):
     return final[-1] if final[-1] in VOWELS else ("a" if "a" in final else "e")
@@ -39,11 +43,16 @@ def consonant(onset, final, f0, rng):
     rounded = final.startswith("u")
     if onset in NOISE:
         c, d = NOISE[onset]; return noise(c, d, rng, rounded)
+    if onset in AFFRICATE:
+        c, d = AFFRICATE[onset]
+        return np.concatenate([np.zeros(int(0.03 * SR)), noise(c, d, rng, rounded)])
     if onset in STOP:
-        closure, asp = STOP[onset]
-        return np.concatenate([np.zeros(int(closure * SR)), noise(3000, 0.01, rng) * 2, noise(2000, asp, rng) if asp else np.zeros(0)])
+        closure, asp, burst = STOP[onset]
+        return np.concatenate([np.zeros(int(closure * SR)), noise(burst, 0.012, rng, rounded) * 2,
+                               noise(burst, asp, rng, rounded) if asp else np.zeros(0)])
     if onset in NASAL:
-        return harmonic(f0, NASAL[onset], (250, 1000, 2200), rng) * 0.35
+        duration, formants = NASAL[onset]
+        return harmonic(f0, duration, formants, rng, rounded) * 0.35
     return np.zeros(0)
 
 def build(root, lines, layers=(("C4", 262.0), ("G4", 392.0)), bpm=90, lag=0.06, seed=0):
