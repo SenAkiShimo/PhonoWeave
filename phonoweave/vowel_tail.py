@@ -41,6 +41,10 @@ POSITIVE_CONTROLS = (
 )
 MIN_VOWEL_MS = 100.0
 END_GUARD_MS = 15.0
+TAIL_MS = 50.0
+TAIL_ENERGY_RATIO = 0.3
+MIN_FRAME_MS = 10.0
+RELATIVE_FLOOR = 1e-5
 
 
 @dataclass(frozen=True)
@@ -115,7 +119,9 @@ def mel_cepstrum(samples: np.ndarray, sample_rate: int, coefficients: int = 13) 
     frame = int(0.03 * sample_rate)
     hop = int(0.01 * sample_rate)
     if len(samples) < frame:
-        raise AudioReadError("tail is shorter than one analysis frame")
+        if len(samples) < int(MIN_FRAME_MS * sample_rate / 1000.0):
+            raise AudioReadError("segment is shorter than the minimum analysis frame")
+        frame = len(samples)
     n_fft = 1 << (frame - 1).bit_length()
     window = np.hanning(frame)
     fb = _mel_filterbank(sample_rate, n_fft)
@@ -125,23 +131,37 @@ def mel_cepstrum(samples: np.ndarray, sample_rate: int, coefficients: int = 13) 
         chunk = samples[start:start + frame]
         chunk = np.append(chunk[0], chunk[1:] - 0.97 * chunk[:-1]) * window
         power = np.abs(np.fft.rfft(chunk, n_fft)) ** 2
-        frames.append(dct @ np.log(fb @ power + 1e-12))
+        bands = fb @ power
+        frames.append(dct @ np.log(bands + RELATIVE_FLOOR * bands.max() + 1e-12))
     cepstra = np.array(frames)[:, 1:]
     return cepstra.mean(axis=0)
 
 
-def _tail_window(entry: OtoEntry, duration_ms: float) -> tuple[float, float] | None:
+def _tail_window(entry: OtoEntry, audio: np.ndarray, sample_rate: int) -> tuple[float, float] | None:
+    duration_ms = 1000.0 * len(audio) / sample_rate
     vowel_start = entry.offset + entry.preutterance
     if entry.cutoff < 0:
         end = entry.offset - entry.cutoff
     else:
         end = duration_ms - entry.cutoff
     end = min(end, duration_ms) - END_GUARD_MS
-    vowel = end - vowel_start
-    if vowel < MIN_VOWEL_MS:
+    if end - vowel_start < MIN_VOWEL_MS:
         return None
-    length = float(np.clip(0.3 * vowel, 60.0, 150.0))
-    return end - length, end
+
+    step = int(0.01 * sample_rate)
+    first = int(vowel_start * sample_rate / 1000.0)
+    last = int(end * sample_rate / 1000.0)
+    rms = np.array([
+        np.sqrt(np.mean(audio[i:i + step] ** 2)) for i in range(first, last - step + 1, step)
+    ])
+    if len(rms) == 0:
+        return None
+    reference = np.max(rms[-10:])
+    voiced = np.nonzero(rms >= TAIL_ENERGY_RATIO * reference)[0]
+    tail_end = vowel_start + 10.0 * (voiced[-1] + 1)
+    if tail_end - vowel_start < MIN_VOWEL_MS:
+        return None
+    return tail_end - TAIL_MS, tail_end
 
 
 def _stratum(root: Path, entry: OtoEntry, affixes) -> str:
@@ -173,7 +193,7 @@ def collect_tail_samples(root: Path) -> tuple[list[TailSample], int]:
                 cache.clear()
                 cache[entry.wav_path] = read_wav(entry.wav_path)
             audio, sample_rate = cache[entry.wav_path]
-            window = _tail_window(entry, 1000.0 * len(audio) / sample_rate)
+            window = _tail_window(entry, audio, sample_rate)
             if window is None:
                 skipped += 1
                 continue

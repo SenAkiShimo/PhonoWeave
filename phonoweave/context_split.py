@@ -28,7 +28,7 @@ POSITIVE_CONTROLS = (
     ("b", "d"), ("d", "g"), ("p", "t"), ("t", "k"), ("m", "n"), ("n", "l"), ("f", "h"),
     ("f", "s"), ("h", "x"),
 )
-MIN_CONSONANT_MS = 30.0
+MIN_CONSONANT_MS = 12.0
 
 
 @dataclass(frozen=True)
