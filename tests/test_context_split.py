@@ -77,3 +77,10 @@ def test_rounding_split_and_identical_contexts_merge(tmp_path: Path) -> None:
     f = result.bases["f"]
     assert f.clusters == (("other", "u_series"),)
     assert f.pairs[0].verdict == "mergeable"
+
+
+def test_short_stop_bursts_are_analyzed() -> None:
+    from phonoweave.vowel_tail import mel_cepstrum
+
+    burst = np.random.default_rng(0).standard_normal(int(0.015 * SR))
+    assert mel_cepstrum(burst, SR).shape == (13,)
