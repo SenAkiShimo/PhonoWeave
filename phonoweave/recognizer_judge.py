@@ -60,9 +60,19 @@ class Wav2Vec2Judge:
         return probabilities, frames_per_second
 
 
+def _patch_torchaudio() -> None:
+    import torchaudio
+
+    for name in ("set_audio_backend", "get_audio_backend"):
+        if not hasattr(torchaudio, name):
+            setattr(torchaudio, name, lambda *args, **kwargs: None)
+
+
 class SingMOSJudge:
     def __init__(self, model: str = "singmos_pro", device: str | None = None) -> None:
         import torch
+
+        _patch_torchaudio()
 
         self._torch = torch
         if device is None:
