@@ -60,3 +60,29 @@ def test_tail_mapping_merges_vc_finals() -> None:
     assert changed == {"ou": "u", "iu": "u"}
     requirements = build_requirements(mapped, UnitMap())
     assert {final for final, _ in requirements.vc} == {"u", "a"}
+
+
+def test_judges_merge_only_when_all_agree(tmp_path) -> None:
+    import json
+
+    from phonoweave.calibrated_plan import load_judge_verdicts
+
+    inventory = SynthesisInventory(
+        "speaker", "mandarin", Path("."),
+        (_unit("z", "z_plain_unresolved", ("plain",)), _unit("z", "z_rounded_unresolved", ("rounded",))),
+    )
+    contexts = _analysis({"z": BaseContextResult("z", {"plain": 9, "rounded": 9},
+        (CalibratedPair("z:plain", "z:rounded", 8, 0.76, 0.48, 0.51, "distinct"),), (("plain",), ("rounded",)))})
+
+    def judge(path, verdict):
+        path.write_text(json.dumps({"bases": {"z": {"pairs": [{"left": "plain", "right": "rounded", "verdict": verdict}]}}}))
+        return path
+
+    agree = load_judge_verdicts([judge(tmp_path / "a.json", "mergeable"), judge(tmp_path / "b.json", "mergeable")])
+    merged, notes = apply_calibrated_initials(inventory, contexts, agree)
+    assert [unit.id for unit in merged.units] == ["z_shared"]
+    assert "merged by every judge: plain+rounded" in notes[0]
+
+    split = load_judge_verdicts([judge(tmp_path / "a.json", "mergeable"), judge(tmp_path / "c.json", "unclear")])
+    kept, _ = apply_calibrated_initials(inventory, contexts, split)
+    assert [unit.id for unit in kept.units] == ["z_plain", "z_rounded"]

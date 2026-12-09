@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import json
+from pathlib import Path
 
-from .context_split import ContextSplitAnalysis
+from .context_split import BaseContextResult, ContextSplitAnalysis
+from .contrast_calibration import cluster_labels
 from .final_table import standard_final_class
 from .reclist import Syllable
 from .synthesis_inventory import SynthesisInventory, SynthesisUnit
@@ -46,9 +49,44 @@ def _context_keys(base: str, label: str) -> tuple[str, ...]:
     return (f"internal:{family}", f"initial:{family}")
 
 
+def load_judge_verdicts(paths: list[Path]) -> list[dict[tuple[str, frozenset], str]]:
+    judges = []
+    for path in paths:
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        verdicts = {}
+        for base, block in payload["bases"].items():
+            for pair in block["pairs"]:
+                verdicts[(base, frozenset((pair["left"], pair["right"])))] = pair["verdict"]
+        judges.append(verdicts)
+    return judges
+
+
+def _with_judges(
+    result: BaseContextResult,
+    judges: list[dict[tuple[str, frozenset], str]],
+) -> tuple[BaseContextResult, list[str]]:
+    if not judges:
+        return result, []
+    merged = []
+    pairs = {}
+    labels = tuple(sorted(result.counts))
+    for pair in result.pairs:
+        left, right = pair.left.split(":")[-1], pair.right.split(":")[-1]
+        key = (result.base_unit, frozenset((left, right)))
+        if pair.verdict != "mergeable" and all(judge.get(key) == "mergeable" for judge in judges):
+            pair = replace(pair, verdict="mergeable")
+            merged.append(f"{left}+{right}")
+        pairs[frozenset((left, right))] = pair
+    if not merged:
+        return result, []
+    clusters = cluster_labels(labels, pairs)
+    return replace(result, pairs=tuple(pairs.values()), clusters=clusters), merged
+
+
 def apply_calibrated_initials(
     inventory: SynthesisInventory,
     contexts: ContextSplitAnalysis,
+    judges: list[dict[tuple[str, frozenset], str]] | None = None,
 ) -> tuple[SynthesisInventory, list[str]]:
     by_base: dict[str, list[SynthesisUnit]] = {}
     for unit in inventory.units:
@@ -61,6 +99,7 @@ def apply_calibrated_initials(
         if any(unit.decision != "unresolved" for unit in current) or result is None or not result.tested:
             units.extend(current)
             continue
+        result, judged = _with_judges(result, judges or [])
         complete = all(pair.verdict in {"distinct", "mergeable"} for pair in result.pairs)
         confidence = "calibrated" if complete else "calibrated_partial"
         decision = "calibrated_split" if len(result.clusters) > 1 else "calibrated_merge"
@@ -81,5 +120,6 @@ def apply_calibrated_initials(
                 )
             )
         groups = " | ".join("+".join(cluster) for cluster in result.clusters)
-        notes.append(f"{base}: {groups} ({confidence})")
+        judged_text = f"; merged by every judge: {', '.join(judged)}" if judged else ""
+        notes.append(f"{base}: {groups} ({confidence}{judged_text})")
     return replace(inventory, units=tuple(units)), notes

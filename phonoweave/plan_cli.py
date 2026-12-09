@@ -93,8 +93,18 @@ def main(argv: list[str]) -> int:
         help="decide unresolved onsets and VC final classes against speaker-internal "
         "controls (see phonoweave decide)",
     )
+    parser.add_argument(
+        "--judge-results",
+        nargs="+",
+        type=Path,
+        metavar="FILE",
+        help="with --calibrated: JSON files from phonoweave judge; a context pair is merged "
+        "when every file calls it mergeable",
+    )
     add_reclist_arguments(parser)
     args = parser.parse_args(argv)
+    if args.judge_results and not args.calibrated:
+        parser.error("--judge-results needs --calibrated")
     if args.inventory and args.calibrated:
         parser.error("--inventory cannot be combined with --calibrated")
     if args.inventory and (
@@ -130,13 +140,16 @@ def main(argv: list[str]) -> int:
         from .calibrated_plan import (
             apply_calibrated_initials,
             apply_tail_mapping,
+            load_judge_verdicts,
             tail_mapping,
         )
         from .context_split import analyze_context_splits
         from .vowel_tail import analyze_vowel_tails
 
         inventory, calibrated_notes = apply_calibrated_initials(
-            inventory, analyze_context_splits(args.voicebank, seed=args.seed)
+            inventory,
+            analyze_context_splits(args.voicebank, seed=args.seed),
+            load_judge_verdicts(args.judge_results or []),
         )
         syllables, tail_changes = apply_tail_mapping(
             syllables, tail_mapping(analyze_vowel_tails(args.voicebank, seed=args.seed))
