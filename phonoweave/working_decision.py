@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .context_split import BaseContextResult
 from .inventory import InventoryDecision
 from .profile import RealizationGroup, _groups, _note_value
 
@@ -131,4 +132,32 @@ def working_decision(decision: InventoryDecision) -> WorkingDecision:
         basis="rough:no_reliable_acoustic_difference",
         confidence="rough",
         groups=_merged(decision.base_unit, groups),
+    )
+
+
+def calibrated_working_decision(
+    decision: InventoryDecision,
+    contexts: BaseContextResult | None,
+) -> WorkingDecision:
+    rough = working_decision(decision)
+    if rough.basis == "evidence" or contexts is None or not contexts.tested:
+        return rough
+
+    base = decision.base_unit
+    if len(contexts.clusters) == 1:
+        groups = (RealizationGroup(id=f"{base}_shared", contexts=contexts.clusters[0]),)
+    else:
+        groups = tuple(
+            RealizationGroup(id=f"{base}_{'_'.join(cluster)}", contexts=cluster)
+            for cluster in contexts.clusters
+        )
+    complete = all(pair.verdict in {"distinct", "mergeable"} for pair in contexts.pairs)
+    return WorkingDecision(
+        base_unit=base,
+        class_name=decision.class_name,
+        evidential_decision=decision.decision,
+        working_decision="split" if len(groups) > 1 else "merge",
+        basis="calibrated" if complete else "calibrated_partial",
+        confidence="calibrated" if complete else "calibrated_partial",
+        groups=groups,
     )
