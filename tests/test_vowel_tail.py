@@ -14,11 +14,11 @@ END_STATES = {
     "ai": (550, 1900, 2600),
 }
 ONSETS = {
-    "a": ("b", "d", "g", "m", "t", "k"),
-    "ia": ("j", "q", "x", "l", "d", "n"),
-    "ua": ("g", "k", "h", "zh", "ch", "sh"),
-    "i": ("b", "p", "m", "d", "t", "n"),
-    "ai": ("b", "p", "m", "d", "t", "g"),
+    "a": ("b", "d", "g", "m", "t", "k", "p", "f", "n", "l"),
+    "ia": ("j", "q", "x", "l", "d", "n", "b", "p", "m", "t"),
+    "ua": ("g", "k", "h", "zh", "ch", "sh", "d", "t", "n", "l"),
+    "i": ("b", "p", "m", "d", "t", "n", "l", "j", "q", "x"),
+    "ai": ("b", "p", "m", "d", "t", "g", "k", "h", "n", "l"),
 }
 
 
@@ -54,8 +54,8 @@ def _write(path: Path, samples: np.ndarray) -> None:
         handle.writeframes((samples * 32767).astype("<i2").tobytes())
 
 
-def _build_bank(root: Path) -> None:
-    rng = np.random.default_rng(3)
+def _build_bank(root: Path, seed: int = 3) -> None:
+    rng = np.random.default_rng(seed)
     for folder, f0 in (("low", 180.0), ("mid", 240.0), ("high", 300.0)):
         directory = root / folder
         directory.mkdir(parents=True)
@@ -63,8 +63,6 @@ def _build_bank(root: Path) -> None:
         for final, onsets in ONSETS.items():
             for onset in onsets:
                 syllable = onset + final
-                if onset in {"j", "q", "x"} and final == "ia":
-                    syllable = onset + "ia"
                 name = f"{syllable}.wav"
                 _write(directory / name, _vowel(END_STATES[final], f0, rng))
                 lines.append(f"{name}={syllable},0,40,-340,30,10")

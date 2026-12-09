@@ -54,3 +54,41 @@ def test_rhotic_plain_rounded_split_merges_front_into_plain() -> None:
         ("r_plain", ("plain", "front")),
         ("r_rounded", ("rounded",)),
     ]
+
+
+def _contexts(clusters, verdicts):
+    from phonoweave.context_split import BaseContextResult
+    from phonoweave.contrast_calibration import CalibratedPair
+
+    pairs = tuple(
+        CalibratedPair("a", "b", 3, 0.5, 0.5, 0.6, verdict) for verdict in verdicts
+    )
+    return BaseContextResult(base_unit="b", counts={}, pairs=pairs, clusters=clusters)
+
+
+def test_calibrated_contexts_replace_rough_policy() -> None:
+    from phonoweave.working_decision import calibrated_working_decision
+
+    decision = _decision("b", "stop", "unresolved", "weak_or_inconsistent")
+    contexts = _contexts((("i_series",), ("other", "u_series")), ("distinct", "distinct", "mergeable"))
+    result = calibrated_working_decision(decision, contexts)
+    assert result.working_decision == "split"
+    assert result.basis == "calibrated"
+    assert [group.id for group in result.groups] == ["b_i_series", "b_other_u_series"]
+
+
+def test_untested_contexts_keep_rough_policy() -> None:
+    from phonoweave.working_decision import calibrated_working_decision
+
+    decision = _decision("q", "affricate", "unresolved", "weak_or_inconsistent")
+    contexts = _contexts((("plain",), ("rounded",)), ("untested",))
+    result = calibrated_working_decision(decision, contexts)
+    assert result.basis == "rough:no_reliable_acoustic_difference"
+
+
+def test_evidential_split_is_not_overridden_by_calibration() -> None:
+    from phonoweave.working_decision import calibrated_working_decision
+
+    decision = _decision("sh", "fricative", "split_recommended", "supported")
+    contexts = _contexts((("plain", "rounded"),), ("mergeable",))
+    assert calibrated_working_decision(decision, contexts).basis == "evidence"

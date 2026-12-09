@@ -8,6 +8,15 @@ from pathlib import Path
 import numpy as np
 
 from .audio import AudioReadError, read_wav
+from .contrast_calibration import (
+    CalibratedPair,
+    Calibration,
+    calibrate,
+    calibrated_pair,
+    choose_subsample,
+    cluster_labels,
+    group_by_stratum,
+)
 from .mandarin import collect_observations, normalize_alias, structure_for
 from .oto import OtoEntry, load_voicebank
 from .prefixmap import affix_pairs, load_prefix_maps
@@ -27,9 +36,9 @@ TAIL_GROUPS: dict[str, tuple[str, ...]] = {
     "ng": ("ang", "iang", "uang", "eng", "ing", "ong", "iong", "ueng"),
 }
 
-MERGE_MAX_BA = 0.70
-DISTINCT_MIN_BA = 0.80
-MIN_PER_CLASS = 3
+POSITIVE_CONTROLS = (
+    ("a", "i"), ("a", "u"), ("i", "u"), ("e", "i"), ("o", "i"), ("a", "v"), ("e", "u"),
+)
 MIN_VOWEL_MS = 100.0
 END_GUARD_MS = 15.0
 
@@ -39,16 +48,6 @@ class TailSample:
     final: str
     stratum: str
     vector: np.ndarray
-
-
-@dataclass(frozen=True)
-class PairResult:
-    left: str
-    right: str
-    strata: int
-    median_balanced_accuracy: float | None
-    pooled_balanced_accuracy: float | None
-    verdict: str
 
 
 @dataclass(frozen=True)
@@ -62,7 +61,7 @@ class TailGroupResult:
     group: str
     observed_finals: tuple[str, ...]
     counts: dict[str, int]
-    pairs: tuple[PairResult, ...]
+    pairs: tuple[CalibratedPair, ...]
     units: tuple[TailUnit, ...]
 
 
@@ -71,6 +70,7 @@ class VowelTailAnalysis:
     voicebank: Path
     samples: int
     skipped: int
+    calibration: Calibration
     groups: tuple[TailGroupResult, ...]
 
 
@@ -191,108 +191,41 @@ def collect_tail_samples(root: Path) -> tuple[list[TailSample], int]:
     return samples, skipped
 
 
-def _balanced_accuracy(left: np.ndarray, right: np.ndarray) -> float | None:
-    if len(left) < MIN_PER_CLASS or len(right) < MIN_PER_CLASS:
-        return None
-    data = np.vstack([left, right])
-    scale = data.std(axis=0)
-    scale[scale < 1e-9] = 1.0
-    data = (data - data.mean(axis=0)) / scale
-    labels = np.array([0] * len(left) + [1] * len(right))
-    correct = np.zeros(2)
-    for index in range(len(data)):
-        mask = np.ones(len(data), dtype=bool)
-        mask[index] = False
-        centroids = [data[mask & (labels == cls)].mean(axis=0) for cls in (0, 1)]
-        guess = int(np.argmin([np.linalg.norm(data[index] - c) for c in centroids]))
-        correct[labels[index]] += guess == labels[index]
-    return float((correct[0] / len(left) + correct[1] / len(right)) / 2)
-
-
-def compare_finals(samples: list[TailSample], left: str, right: str) -> PairResult:
-    strata: dict[str, dict[str, list[np.ndarray]]] = defaultdict(lambda: defaultdict(list))
-    pooled: dict[str, list[np.ndarray]] = defaultdict(list)
-    for sample in samples:
-        if sample.final in (left, right):
-            strata[sample.stratum][sample.final].append(sample.vector)
-            pooled[sample.final].append(sample.vector)
-
-    scores = []
-    for layer in strata.values():
-        score = _balanced_accuracy(np.array(layer[left]), np.array(layer[right]))
-        if score is not None:
-            scores.append(score)
-
-    pooled_score = None
-    if pooled[left] and pooled[right]:
-        pooled_score = _balanced_accuracy(np.array(pooled[left]), np.array(pooled[right]))
-
-    reference = float(np.median(scores)) if scores else pooled_score
-    if reference is None:
-        verdict = "untested"
-    elif reference <= MERGE_MAX_BA:
-        verdict = "mergeable"
-    elif reference >= DISTINCT_MIN_BA:
-        verdict = "distinct"
-    else:
-        verdict = "unclear"
-
-    return PairResult(
-        left=left,
-        right=right,
-        strata=len(scores),
-        median_balanced_accuracy=float(np.median(scores)) if scores else None,
-        pooled_balanced_accuracy=pooled_score,
-        verdict=verdict,
-    )
-
-
-def _cluster(finals: tuple[str, ...], pairs: dict[frozenset, PairResult]) -> tuple[TailUnit, ...]:
-    clusters: list[list[str]] = [[final] for final in finals]
-    merged = True
-    while merged:
-        merged = False
-        for a, b in combinations(range(len(clusters)), 2):
-            if all(
-                pairs[frozenset((x, y))].verdict in {"mergeable", "untested"}
-                for x in clusters[a]
-                for y in clusters[b]
-            ):
-                clusters[a].extend(clusters[b])
-                del clusters[b]
-                merged = True
-                break
-    order = {final: index for index, final in enumerate(finals)}
-    units = []
-    for cluster in clusters:
-        cluster.sort(key=order.__getitem__)
-        units.append(TailUnit(id=cluster[0], finals=tuple(cluster)))
-    return tuple(units)
-
-
-def analyze_vowel_tails(root: Path) -> VowelTailAnalysis:
+def analyze_vowel_tails(root: Path, seed: int = 0) -> VowelTailAnalysis:
     root = root.expanduser().resolve()
     samples, skipped = collect_tail_samples(root)
+    rng = np.random.default_rng(seed)
     counts: dict[str, int] = defaultdict(int)
     for sample in samples:
         counts[sample.final] += 1
+
+    data = group_by_stratum((sample.stratum, sample.final, sample.vector) for sample in samples)
+    calibration = calibrate(data, POSITIVE_CONTROLS, rng, choose_subsample(data))
 
     groups = []
     for name, finals in TAIL_GROUPS.items():
         observed = tuple(final for final in finals if counts.get(final))
         if not observed:
             continue
+        comparisons = len(observed) * (len(observed) - 1) // 2
         pair_results = {
-            frozenset((left, right)): compare_finals(samples, left, right)
+            frozenset((left, right)): calibrated_pair(data, left, right, calibration, rng, comparisons)
             for left, right in combinations(observed, 2)
         }
+        clusters = cluster_labels(observed, pair_results, joinable=frozenset({"mergeable", "untested"}))
         groups.append(
             TailGroupResult(
                 group=name,
                 observed_finals=observed,
                 counts={final: counts[final] for final in observed},
                 pairs=tuple(pair_results.values()),
-                units=_cluster(observed, pair_results),
+                units=tuple(TailUnit(id=cluster[0], finals=cluster) for cluster in clusters),
             )
         )
-    return VowelTailAnalysis(voicebank=root, samples=len(samples), skipped=skipped, groups=tuple(groups))
+    return VowelTailAnalysis(
+        voicebank=root,
+        samples=len(samples),
+        skipped=skipped,
+        calibration=calibration,
+        groups=tuple(groups),
+    )

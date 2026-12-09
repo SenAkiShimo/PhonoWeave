@@ -152,7 +152,14 @@ Produce working decisions for every initial and vowel tail in one pass:
 phonoweave decide /path/to/voicebank -o working_inventory.yaml
 ```
 
-Evidential decisions are reported unchanged. Where an initial is `unresolved`, a rough policy assigns a working split (acoustic difference supported) or merge (no reliable acoustic difference); these rows are marked `confidence: rough`. Vowel tails are compared within each oto set / pitch layer, and finals expected to end in the same state are merged only when their tails cannot be told apart. Working decisions exist so that a complete recording scheme can be compiled early; they are not validated split/merge conclusions.
+Evidential decisions are reported unchanged. Unresolved initials and all vowel-tail groups are then decided against speaker-internal controls instead of fixed thresholds:
+
+- each pair of contexts (or finals) is scored by subsampled nearest-centroid balanced accuracy within every oto set / pitch layer;
+- a label-permutation null with the same sampling procedure gives the score expected if the two are the same, and the `distinct` threshold is corrected for the number of comparisons in the family;
+- known-different pairs (for example `s`/`sh`, `a`/`i`) set the scale, and a pair is `mergeable` only when its difference is confidently below 35% of that scale;
+- anything in between is `unclear` and kept separate. If the known-different pairs are not separable, the voicebank is reported as uncalibrated and the rough policy is used.
+
+Rows decided this way are marked `calibrated`; rows that still rely on the rough policy are marked `rough`. No listening test is involved. Working decisions exist so that a complete recording scheme can be compiled early; they are not perceptually validated.
 
 Lower-level diagnostic commands remain available for supported Mandarin contrasts:
 
