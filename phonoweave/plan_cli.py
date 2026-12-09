@@ -105,6 +105,9 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     if args.judge_results and not args.calibrated:
         parser.error("--judge-results needs --calibrated")
+    missing = [str(path) for path in args.judge_results or [] if not path.exists()]
+    if missing:
+        parser.error(f"judge result file not found: {', '.join(missing)}")
     if args.inventory and args.calibrated:
         parser.error("--inventory cannot be combined with --calibrated")
     if args.inventory and (

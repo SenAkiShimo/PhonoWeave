@@ -38,11 +38,19 @@ def main(argv: list[str]) -> int:
             model = args.model or "singmos_pro"
             judge = SingMOSJudge(model, args.device)
     except ImportError as error:
-        print(
-            f"Missing dependency ({error.name}). Install the optional judges: "
-            "python -m pip install -e '.[judges]'",
-            file=sys.stderr,
-        )
+        if args.judge == "naturalness":
+            print(
+                f"Could not load the SingMOS predictor ({error.name}). It depends on s3prl, "
+                "which needs an older PyTorch/torchaudio than recent releases; run this judge "
+                "in an environment with Python 3.11 and torch/torchaudio 2.4.",
+                file=sys.stderr,
+            )
+        else:
+            print(
+                f"Missing dependency ({error.name}). Install the optional judges: "
+                "python -m pip install -e '.[judges]'",
+                file=sys.stderr,
+            )
         return 1
     print(f"Judge: {args.judge}, model {model} on {judge.device}", file=sys.stderr)
 
