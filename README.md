@@ -180,13 +180,15 @@ Rows decided this way are marked `calibrated`; rows that still rely on the rough
 phonoweave new-session ~/PhonoWeaveSessions --layers C4
 ```
 
-creates a recording session with a probe list (about 65 lines of eight syllables) that gives every onset context and every VC final class at least eight tokens. Record it on the supplement page of `phonoweave gui`, chanting one syllable per metronome beat. Then
+creates a recording session with a probe list (the supplement page of `phonoweave gui` has the same as a button) (about 65 lines of eight syllables) that gives every onset context and every VC final class at least eight tokens. Record it on the supplement page of `phonoweave gui`, chanting one syllable per metronome beat. Then
 
 ```bash
 phonoweave adapt ~/PhonoWeaveSessions/session_YYYYMMDD_HHMMSS
 ```
 
 builds oto entries from the beat times (`auto-oto`: the take's lag is estimated from vowel onsets near the beats, consonant starts from the preceding vowel's decay within onset-specific limits; uncertain tokens are flagged, and `boundaries_manual.json` overrides any token), runs the calibrated context and VC tail analyses, and either appends a short follow-up round that targets only the undecided pairs, or, when nothing is undecided or the round limit (3 by default) is reached, writes the recording list to `plan/` inside the session.
+
+In the GUI, the supplement page has *Check boundaries* and *Analyze this round*. The review page lists only flagged syllables with their waveform: drag the consonant-start and vowel-onset lines (or nudge them with the arrow keys), listen, and confirm. Corrections are stored in `boundaries_manual.json` and used by every later analysis.
 
 Lower-level diagnostic commands remain available for supported Mandarin contrasts:
 

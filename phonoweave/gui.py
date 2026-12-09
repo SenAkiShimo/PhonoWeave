@@ -28,6 +28,8 @@ from .calibration_protocol import live_calibration_protocol
 from .gui_model import GuiAnalysisSnapshot, analyze_for_gui
 from .gui_page_remake import HTML
 from .profile import profile_yaml
+from .review_page import HTML as REVIEW_HTML
+from .review_session import new_probe_session, review_items, run_round, save_boundary, wav_for
 from .supplement_page import HTML as SUPPLEMENT_HTML
 from .supplement_session import (
     create_session as create_supplement_session,
@@ -250,6 +252,21 @@ class _Handler(BaseHTTPRequestHandler):
         if path == "/supplement":
             self._send_bytes(SUPPLEMENT_HTML.encode("utf-8"), "text/html; charset=utf-8")
             return
+        if path == "/review":
+            self._send_bytes(REVIEW_HTML.encode("utf-8"), "text/html; charset=utf-8")
+            return
+        if path == "/api/review/wav":
+            try:
+                query = parse_qs(parsed.query)
+                with _STATE_LOCK:
+                    session_dir = _STATE.supplement_session_dir
+                if session_dir is None:
+                    raise ValueError("no active recording session")
+                wav = wav_for(session_dir, query.get("layer", [""])[0], query.get("wav", [""])[0])
+                self._send_bytes(wav.read_bytes(), "audio/wav")
+            except ValueError as exc:
+                self._json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+            return
         if path == "/api/supplement/defaults":
             with _STATE_LOCK:
                 self._json(_STATE.supplement_defaults or {})
@@ -373,6 +390,46 @@ class _Handler(BaseHTTPRequestHandler):
                     _STATE.supplement_session_dir = directory
                 self._json(load_supplement_session(directory))
             except ValueError as exc:
+                self._json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            except Exception as exc:
+                self._json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
+            return
+        if path in {"/api/probe/session", "/api/review/items", "/api/review/save", "/api/adapt"}:
+            try:
+                payload = self._read_json()
+                if path == "/api/probe/session":
+                    with _STATE_LOCK:
+                        root = _STATE.supplement_root
+                    directory = new_probe_session(
+                        root,
+                        parse_layers(str(payload.get("layers", "C4"))),
+                        int(payload.get("bpm", 100)),
+                    )
+                    with _STATE_LOCK:
+                        _STATE.supplement_session_dir = directory
+                    self._json(load_supplement_session(directory))
+                    return
+                with _STATE_LOCK:
+                    session_dir = _STATE.supplement_session_dir
+                if session_dir is None:
+                    raise ValueError("no active recording session")
+                if path == "/api/review/items":
+                    self._json(review_items(session_dir))
+                elif path == "/api/review/save":
+                    save_boundary(
+                        session_dir,
+                        str(payload.get("key", "")),
+                        int(payload.get("index", -1)),
+                        float(payload.get("consonant_ms", -1)),
+                        float(payload.get("vowel_ms", -1)),
+                    )
+                    self._json({"saved": True})
+                else:
+                    result = run_round(session_dir)
+                    if result.get("status") == "next_round":
+                        result["session"] = load_supplement_session(session_dir)
+                    self._json(result)
+            except (ValueError, KeyError, json.JSONDecodeError) as exc:
                 self._json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
             except Exception as exc:
                 self._json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)

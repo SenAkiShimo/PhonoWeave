@@ -58,11 +58,14 @@ canvas{width:100%;height:70px;background:#fff;border:1px solid var(--line);displ
 <span class="hint" id="t-or"></span>
 <input type="text" id="open-path" size="40" placeholder="/Users/.../session_20260101_120000">
 <button id="open"></button></div>
+<div class="row"><button id="probe"></button><span class="hint" id="t-probe-hint"></span></div>
 </section>
 <section id="session" hidden>
 <div class="panel"><div class="row"><span id="session-dir" class="hint"></span></div>
 <div class="row"><label><span id="t-layer"></span> <select id="layer"></select></label>
-<button id="mic"></button><button id="tone"></button><span class="hint" id="t-phones"></span></div></div>
+<button id="mic"></button><button id="tone"></button><span class="hint" id="t-phones"></span></div>
+<div class="row"><button id="review"></button><button id="adapt"></button><span class="hint" id="round-info"></span></div>
+<pre class="hint" id="adapt-out" style="white-space:pre-wrap;margin:4px 0"></pre></div>
 <div class="work">
 <div><div class="list" id="list"></div><div class="hint" id="count"></div></div>
 <div class="panel">
@@ -80,8 +83,8 @@ canvas{width:100%;height:70px;background:#fff;border:1px solid var(--line);displ
 </main>
 <script>
 const T={
-zh:{title:'补录',setup:'新建录音会话',linesHint:'每行是一串用下划线连接的音节，按顺序在节拍上唱出来。',layers:'音高层（空格分隔）',bpm:'速度 BPM',reftone:'录前播放参考音',create:'新建会话',or:'或打开已有会话：',open:'打开',layer:'音高层',mic:'启用麦克风',tone:'参考音',phones:'请戴耳机，避免节拍声被录进去。',record:'录制',play:'回放',prev:'上一行',next:'下一行',counts:'已录',micReady:'麦克风已启用。',micFail:'无法使用麦克风：',saved:'已保存：',noLines:'请先填入要录的行。'},
-en:{title:'Supplement recording',setup:'New recording session',linesHint:'Each line is a string of syllables joined by underscores, sung in order on the beat.',layers:'Pitch layers (space separated)',bpm:'Tempo (BPM)',reftone:'Play a reference tone before recording',create:'New session',or:'or open an existing session:',open:'Open',layer:'Pitch layer',mic:'Enable microphone',tone:'Reference tone',phones:'Use headphones so the click is not recorded.',record:'Record',play:'Play',prev:'Previous',next:'Next',counts:'Recorded',micReady:'Microphone enabled.',micFail:'Could not use the microphone: ',saved:'Saved: ',noLines:'Enter the lines to record first.'}};
+zh:{title:'补录',setup:'新建录音会话',linesHint:'每行是一串用下划线连接的音节，按顺序在节拍上唱出来。',layers:'音高层（空格分隔）',bpm:'速度 BPM',reftone:'录前播放参考音',create:'新建会话',or:'或打开已有会话：',open:'打开',layer:'音高层',mic:'启用麦克风',tone:'参考音',phones:'请戴耳机，避免节拍声被录进去。',record:'录制',play:'回放',prev:'上一行',next:'下一行',counts:'已录',micReady:'麦克风已启用。',micFail:'无法使用麦克风：',saved:'已保存：',noLines:'请先填入要录的行。',probe:'新建个人录音表会话',probeHint:'自动生成第一轮探测表，用上面的音高层和速度；建议只填一个舒服的音高。',review:'检查切点',adapt:'分析这一轮',adapting:'正在分析，可能需要几分钟…',incomplete:n=>`还有 ${n} 条没有录。`,nextRound:(r,n)=>`第 ${r} 轮已分析，新增 ${n} 行，已加到列表末尾，录完后先检查切点再分析。`,finished:p=>`完成。你的录音表：${p}`,undecided:'仍未确定（按分开处理）：',round:r=>`第 ${r} 轮`},
+en:{title:'Supplement recording',setup:'New recording session',linesHint:'Each line is a string of syllables joined by underscores, sung in order on the beat.',layers:'Pitch layers (space separated)',bpm:'Tempo (BPM)',reftone:'Play a reference tone before recording',create:'New session',or:'or open an existing session:',open:'Open',layer:'Pitch layer',mic:'Enable microphone',tone:'Reference tone',phones:'Use headphones so the click is not recorded.',record:'Record',play:'Play',prev:'Previous',next:'Next',counts:'Recorded',micReady:'Microphone enabled.',micFail:'Could not use the microphone: ',saved:'Saved: ',noLines:'Enter the lines to record first.',probe:'New personal-list session',probeHint:'Creates the round 1 probe list with the pitch layers and tempo above; one comfortable pitch is enough.',review:'Check boundaries',adapt:'Analyze this round',adapting:'Analyzing, this can take a few minutes…',incomplete:n=>`${n} takes are not recorded yet.`,nextRound:(r,n)=>`Round ${r} analyzed: ${n} lines were added at the end of the list. Record them, check boundaries, then analyze again.`,finished:p=>`Done. Your recording list: ${p}`,undecided:'Still undecided (kept separate):',round:r=>`Round ${r}`}};
 const $=id=>document.getElementById(id);
 let lang=localStorage.getItem('phonoweave.language')||'zh',S=null,layer='',index=0,stream=null,ctx=null,src=null,proc=null,analyser=null,chunks=[],capStart=null,busy=false,ever=null;
 const t=k=>T[lang][k];
@@ -89,7 +92,7 @@ function setStatus(s,err=false){$('status').textContent=s;$('status').classList.
 function applyLang(){
   document.documentElement.lang=lang==='zh'?'zh-CN':'en';localStorage.setItem('phonoweave.language',lang);
   $('zh').classList.toggle('active',lang==='zh');$('en').classList.toggle('active',lang==='en');
-  [['title','title'],['t-setup','setup'],['t-lines-hint','linesHint'],['t-layers','layers'],['t-bpm','bpm'],['t-reftone','reftone'],['create','create'],['t-or','or'],['open','open'],['t-layer','layer'],['mic','mic'],['tone','tone'],['t-phones','phones'],['record','record'],['play','play'],['prev','prev'],['next','next']].forEach(([id,k])=>$(id).textContent=t(k));
+  [['title','title'],['t-setup','setup'],['t-lines-hint','linesHint'],['t-layers','layers'],['t-bpm','bpm'],['t-reftone','reftone'],['create','create'],['t-or','or'],['open','open'],['t-layer','layer'],['mic','mic'],['tone','tone'],['t-phones','phones'],['record','record'],['play','play'],['prev','prev'],['next','next'],['probe','probe'],['t-probe-hint','probeHint'],['review','review'],['adapt','adapt']].forEach(([id,k])=>$(id).textContent=t(k));
   if(S)render();
 }
 async function api(path,body){
@@ -108,6 +111,26 @@ function enter(d){
   render();showTake();
 }
 function isDone(l,i){return S.completed[l].includes(i)}
+function roundInfo(){const r=S.rounds||[];$('round-info').textContent=r.length?T[lang].round(r.length):''}
+$('probe').onclick=async()=>{
+  try{const d=await api('/api/probe/session',{layers:$('layers').value,bpm:Number($('bpm').value)});enter(d);roundInfo()}
+  catch(e){setStatus(e.message,true)}
+};
+$('review').onclick=()=>{location.href='/review'};
+$('adapt').onclick=async()=>{
+  if(busy)return;busy=true;render();$('adapt-out').textContent=t('adapting');
+  try{
+    const d=await api('/api/adapt',{});
+    if(d.status==='incomplete'){$('adapt-out').textContent=T[lang].incomplete(d.missing)}
+    else{
+      const und=d.undecided&&d.undecided.length?'\n'+t('undecided')+'\n  '+d.undecided.join('\n  '):'';
+      if(d.status==='next_round'){const keep=index;enter(d.session);index=Math.min(keep,S.lines.length-1);render();
+        $('adapt-out').textContent=T[lang].nextRound(d.round,d.new_lines)+und}
+      else $('adapt-out').textContent=T[lang].finished(d.reclist)+und;
+    }
+  }catch(e){$('adapt-out').textContent='';setStatus(e.message,true)}
+  busy=false;render();roundInfo();
+};
 function render(){
   $('list').innerHTML=S.lines.map((line,i)=>`<div class="item ${i===index?'sel':''}" data-i="${i}"><span class="no">${i+1}</span><span class="txt">${line.join('_')}</span><span class="ok">${isDone(layer,i)?'✓':''}</span></div>`).join('');
   document.querySelectorAll('.item').forEach(x=>x.onclick=()=>{if(!busy){index=Number(x.dataset.i);render();showTake()}});
