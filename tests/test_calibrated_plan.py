@@ -1,0 +1,62 @@
+from pathlib import Path
+
+from phonoweave.calibrated_plan import apply_calibrated_initials, apply_tail_mapping
+from phonoweave.context_split import BaseContextResult, ContextSplitAnalysis
+from phonoweave.contrast_calibration import CalibratedPair, Calibration
+from phonoweave.reclist import Syllable, UnitMap, build_requirements
+from phonoweave.synthesis_inventory import SynthesisInventory, SynthesisUnit
+
+
+def _unit(base, unit_id, contexts, decision="unresolved"):
+    return SynthesisUnit(unit_id, base, contexts, unit_id, None, decision, "low", "weak", "not_tested")
+
+
+def _analysis(bases):
+    return ContextSplitAnalysis(Path("."), 0, 0, Calibration(4, 10, 0.9, True), bases)
+
+
+def _result(base, clusters, verdicts):
+    pairs = tuple(CalibratedPair("a", "b", 4, 0.5, 0.5, 0.6, verdict) for verdict in verdicts)
+    return BaseContextResult(base, {}, pairs, clusters)
+
+
+def test_unresolved_stop_follows_calibrated_clusters() -> None:
+    inventory = SynthesisInventory(
+        "speaker",
+        "mandarin",
+        Path("."),
+        (
+            _unit("b", "b_internal_i_series_unresolved", ("internal:i_series",)),
+            _unit("b", "b_internal_other_unresolved", ("internal:other",)),
+            _unit("s", "s_plain", ("plain",), "split_recommended"),
+            _unit("s", "s_rounded", ("rounded",), "split_recommended"),
+        ),
+    )
+    contexts = _analysis(
+        {
+            "b": _result("b", (("i_series",), ("other", "u_series")), ("distinct", "distinct", "mergeable")),
+            "s": _result("s", (("plain", "rounded"),), ("mergeable",)),
+        }
+    )
+    updated, notes = apply_calibrated_initials(inventory, contexts)
+    ids = [unit.id for unit in updated.units]
+    assert ids == ["b_i_series", "b_other_u_series", "s_plain", "s_rounded"]
+    assert notes == ["b: i_series | other+u_series (calibrated)"]
+
+    units = UnitMap(updated)
+    assert units.unit(Syllable("bi", "b", "i"), "internal") == "b_i_series"
+    assert units.unit(Syllable("bu", "b", "u"), "initial") == "b_other_u_series"
+
+
+def test_tail_mapping_merges_vc_finals() -> None:
+    syllables = (
+        Syllable("dou", "d", "ou"),
+        Syllable("diu", "d", "iu"),
+        Syllable("du", "d", "u"),
+        Syllable("da", "d", "a"),
+    )
+    mapped, changed = apply_tail_mapping(syllables, {"u": "u", "ou": "u", "a": "a"})
+    assert [item.tail for item in mapped] == ["u", "u", "u", "a"]
+    assert changed == {"ou": "u", "iu": "u"}
+    requirements = build_requirements(mapped, UnitMap())
+    assert {final for final, _ in requirements.vc} == {"u", "a"}

@@ -87,8 +87,16 @@ def main(argv: list[str]) -> int:
         "same speaker, for example from a CV-only voicebank) instead of analysing this "
         "voicebank; a split called by any of them is kept",
     )
+    parser.add_argument(
+        "--calibrated",
+        action="store_true",
+        help="decide unresolved onsets and VC final classes against speaker-internal "
+        "controls (see phonoweave decide)",
+    )
     add_reclist_arguments(parser)
     args = parser.parse_args(argv)
+    if args.inventory and args.calibrated:
+        parser.error("--inventory cannot be combined with --calibrated")
     if args.inventory and (
         args.with_supplement or args.transition_evidence or args.single_layer_evidence
     ):
@@ -116,6 +124,25 @@ def main(argv: list[str]) -> int:
         inventory, transition_notes = apply_transition_evidence(
             inventory,
             collect_reports(args.voicebank, permutations=args.transition_permutations),
+        )
+    calibrated_notes: list[str] = []
+    if args.calibrated:
+        from .calibrated_plan import (
+            apply_calibrated_initials,
+            apply_tail_mapping,
+            tail_mapping,
+        )
+        from .context_split import analyze_context_splits
+        from .vowel_tail import analyze_vowel_tails
+
+        inventory, calibrated_notes = apply_calibrated_initials(
+            inventory, analyze_context_splits(args.voicebank, seed=args.seed)
+        )
+        syllables, tail_changes = apply_tail_mapping(
+            syllables, tail_mapping(analyze_vowel_tails(args.voicebank, seed=args.seed))
+        )
+        calibrated_notes.extend(
+            f"VC final {label} -> {target}" for label, target in sorted(tail_changes.items())
         )
     raw_inventory = inventory
     inventory, merged = apply_tolerance(inventory, args.tolerance)
@@ -192,6 +219,8 @@ def main(argv: list[str]) -> int:
 
     for note in transition_notes:
         print(f"Transition evidence: {note}")
+    for note in calibrated_notes:
+        print(f"Calibrated: {note}")
     summary_path = directory / "summary.txt"
     summary_path.write_text(
         build_summary(
@@ -202,6 +231,7 @@ def main(argv: list[str]) -> int:
                 "tolerance": args.tolerance,
                 "transition evidence": "on" if args.transition_evidence else "off",
                 "single-layer evidence": "on" if args.single_layer_evidence else "off",
+                "calibrated": "on" if args.calibrated else "off",
                 **(
                     {"inventory": ", ".join(path.name for path in args.inventory)}
                     if args.inventory
@@ -221,7 +251,7 @@ def main(argv: list[str]) -> int:
     print_summary(compiled, len(syllables), args.unresolved)
     unresolved_count = (
         len(gaps.gaps)
-        if gaps is not None
+        if gaps is not None and not args.calibrated
         else len({u.base_unit for u in raw_inventory.units if u.decision == "unresolved"})
     )
     print(

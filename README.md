@@ -161,6 +161,8 @@ Evidential decisions are reported unchanged. Unresolved initials and all vowel-t
 
 Vowel tails are taken from the voicebank's VC entries when it has them (the last 50 ms of the vowel before the consonant, grouped by the voicebank's own VC final labels); otherwise from the end of CV entries. `--tail-source` overrides the choice.
 
+`plan --calibrated` applies the same decisions to the recording list: unresolved onsets take the calibrated context groups instead of collapsing to one unit, and VC finals follow the calibrated tail groups. Onsets with an evidential decision are not changed, and the tolerance levels still apply to them.
+
 Rows decided this way are marked `calibrated`; rows that still rely on the rough policy are marked `rough`. No listening test is involved. Working decisions exist so that a complete recording scheme can be compiled early; they are not perceptually validated.
 
 Lower-level diagnostic commands remain available for supported Mandarin contrasts:
