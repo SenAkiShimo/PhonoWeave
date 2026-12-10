@@ -66,19 +66,38 @@ def syllable_parts(token: str) -> tuple[str | None, str]:
     return structure.onset, structure.final
 
 
-def _envelopes(audio: np.ndarray, sample_rate: int) -> tuple[np.ndarray, np.ndarray]:
+def _envelopes(
+    audio: np.ndarray, sample_rate: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     hop = int(HOP_MS * sample_rate / 1000.0)
     window = int(WINDOW_MS * sample_rate / 1000.0)
-    n_fft = 1 << (window - 1).bit_length()
+    n_fft = 1 << (2 * window - 1).bit_length()
     freqs = np.fft.rfftfreq(n_fft, 1.0 / sample_rate)
     low = (freqs >= 80) & (freqs < 900)
+    mid = (freqs >= 1000) & (freqs < 4000)
     taper = np.hanning(window)
-    low_energy, total = [], []
+    taper_ac = np.fft.irfft(np.abs(np.fft.rfft(taper, n_fft)) ** 2)
+    shortest = max(int(sample_rate / 600.0), 1)
+    longest = min(int(sample_rate / 80.0), window - 1)
+    low_energy, mid_energy, total, periodic = [], [], [], []
     for start in range(0, max(len(audio) - window, 0) + 1, hop):
-        power = np.abs(np.fft.rfft(audio[start:start + window] * taper, n_fft)) ** 2
+        spectrum = np.fft.rfft(audio[start:start + window] * taper, n_fft)
+        power = np.abs(spectrum) ** 2
         low_energy.append(power[low].sum())
+        mid_energy.append(power[mid].sum())
         total.append(power.sum())
-    return np.log(np.array(low_energy) + 1e-10), np.log(np.array(total) + 1e-10)
+        ac = np.fft.irfft(power)
+        if ac[0] <= 0:
+            periodic.append(0.0)
+            continue
+        normalized = (ac[shortest:longest] / ac[0]) / (taper_ac[shortest:longest] / taper_ac[0])
+        periodic.append(float(np.clip(normalized.max(), 0.0, 1.0)))
+    return (
+        np.log(np.array(low_energy) + 1e-10),
+        np.log(np.array(mid_energy) + 1e-10),
+        np.log(np.array(total) + 1e-10),
+        np.array(periodic),
+    )
 
 
 def _frame(ms: float) -> int:
@@ -89,15 +108,28 @@ def _ms(frame: int) -> float:
     return frame * HOP_MS
 
 
-def _vowel_onset(low: np.ndarray, center_ms: float, radius_ms: float) -> tuple[float, float]:
+def _vowel_onset(
+    low: np.ndarray,
+    mid: np.ndarray,
+    periodic: np.ndarray,
+    center_ms: float,
+    radius_ms: float,
+) -> tuple[float, float]:
     first = max(_frame(center_ms - radius_ms), 1)
-    last = min(_frame(center_ms + radius_ms), len(low) - 3)
+    last = min(_frame(center_ms + radius_ms), len(low) - 8)
     if last <= first:
         return center_ms, 0.0
-    smooth = np.convolve(low, np.ones(3) / 3, mode="same")
-    rise = smooth[first + 2:last + 2] - smooth[first - 1:last - 1]
-    best = int(np.argmax(rise))
-    return _ms(first + best + 1), float(rise[best])
+    kernel = np.ones(3) / 3
+
+    def rise(values: np.ndarray) -> np.ndarray:
+        smooth = np.convolve(values, kernel, mode="same")
+        return np.clip(smooth[first + 2:last + 2] - smooth[first - 1:last - 1], 0.0, None)
+
+    after = np.array([periodic[i + 2:i + 7].mean() for i in range(first, last)])
+    combined = rise(mid) + 0.5 * rise(low)
+    score = combined * after ** 2
+    best = int(np.argmax(score))
+    return _ms(first + best + 1), float(combined[best] * after[best])
 
 
 def _vowel_level(low: np.ndarray, start_ms: float, length_ms: float = 150.0) -> float:
@@ -111,16 +143,19 @@ def detect_take(
     tokens: list[str],
     beats_ms: list[float],
     beat_period_ms: float,
+    click: bool = True,
 ) -> tuple[float, list[TokenBoundary]]:
-    low, total = _envelopes(audio, sample_rate)
+    low, mid, total, periodic = _envelopes(audio, sample_rate)
     parts = [syllable_parts(token) for token in tokens]
+    first_radius = FIRST_SEARCH_MS if click else 0.45 * beat_period_ms
+    second_radius = SECOND_SEARCH_MS if click else 0.35 * beat_period_ms
 
-    first_pass = [_vowel_onset(low, beat, FIRST_SEARCH_MS) for beat in beats_ms]
+    first_pass = [_vowel_onset(low, mid, periodic, beat, first_radius) for beat in beats_ms]
     confident = [onset - beat for (onset, rise), beat in zip(first_pass, beats_ms) if rise >= CONFIDENT_RISE]
     lag = float(np.median(confident)) if confident else 0.0
 
     vowels: list[tuple[float, float]] = [
-        _vowel_onset(low, beat + lag, SECOND_SEARCH_MS) for beat in beats_ms
+        _vowel_onset(low, mid, periodic, beat + lag, second_radius) for beat in beats_ms
     ]
     noise = float(np.percentile(total, 10))
     duration_ms = _ms(len(low))
@@ -128,10 +163,10 @@ def detect_take(
     boundaries: list[TokenBoundary] = []
     for index, (token, (onset, final), beat) in enumerate(zip(tokens, parts, beats_ms)):
         vowel, rise = vowels[index]
-        flags: list[str] = []
+        flags: list[str] = [] if click else ["no_metronome"]
         if rise < CONFIDENT_RISE:
             flags.append("weak_vowel_onset")
-        if abs(vowel - (beat + lag)) > 0.8 * SECOND_SEARCH_MS:
+        if abs(vowel - (beat + lag)) > 0.8 * second_radius:
             flags.append("vowel_far_from_beat")
 
         consonant = vowel
@@ -255,7 +290,9 @@ def build_session_oto(session: Path) -> dict:
                 continue
             take = json.loads(info.read_text(encoding="utf-8"))
             audio, sample_rate = read_wav(wav)
-            lag, boundaries = detect_take(audio, sample_rate, list(tokens), take["beats_ms"], beat_period)
+            lag, boundaries = detect_take(
+                audio, sample_rate, list(tokens), take["beats_ms"], beat_period, take.get("click", True)
+            )
             boundaries = _apply_overrides(boundaries, overrides.get(f"{layer}/{wav.name}", {}))
             lines.extend(oto_lines(wav.name, boundaries))
             takes.append(asdict(TakeBoundaries(wav.name, layer, lag, tuple(boundaries))))

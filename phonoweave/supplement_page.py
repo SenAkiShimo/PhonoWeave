@@ -53,7 +53,6 @@ canvas{width:100%;height:70px;background:#fff;border:1px solid var(--line);displ
 <div class="hint" id="t-personal-hint"></div>
 <div class="row"><label><span id="t-pitch"></span> <input type="text" id="probe-pitch" value="C4" size="6"></label>
 <label><span id="t-bpm2"></span> <input type="number" id="probe-bpm" min="30" max="240" value="100" style="width:80px"></label>
-<label><input type="checkbox" id="reftone" checked> <span id="t-reftone"></span></label>
 <button class="primary" id="probe"></button></div>
 <div class="row"><span class="hint" id="t-or"></span>
 <input type="text" id="open-path" size="40" placeholder="/Users/.../session_20260101_120000">
@@ -72,6 +71,9 @@ canvas{width:100%;height:70px;background:#fff;border:1px solid var(--line);displ
 <div class="panel"><div class="row"><span id="session-dir" class="hint"></span></div>
 <div class="row"><label><span id="t-layer"></span> <select id="layer"></select></label>
 <button id="mic"></button><button id="tone"></button><span class="hint" id="t-phones"></span></div>
+<div class="row"><label><input type="checkbox" id="metro"> <span id="t-metro"></span></label>
+<label><input type="checkbox" id="reftone" checked> <span id="t-reftone"></span></label>
+<span class="hint" id="t-metro-hint"></span></div>
 <div class="row"><button id="review"></button><button id="adapt"></button><span class="hint" id="round-info"></span></div>
 <pre class="hint" id="adapt-out" style="white-space:pre-wrap;margin:4px 0"></pre></div>
 <div class="work">
@@ -91,8 +93,8 @@ canvas{width:100%;height:70px;background:#fff;border:1px solid var(--line);displ
 </main>
 <script>
 const T={
-zh:{title:'录音',setup:'新建录音会话',linesHint:'每行是一串用下划线连接的音节，按顺序在节拍上唱出来。',layers:'音高层（空格分隔）',bpm:'速度 BPM',reftone:'录前播放参考音',create:'新建会话',or:'或继续上次的会话：',open:'打开',layer:'音高层',mic:'启用麦克风',tone:'参考音',phones:'请戴耳机，避免节拍声被录进去。',record:'录制',play:'回放',prev:'上一行',next:'下一行',counts:'已录',micReady:'麦克风已启用。',micFail:'无法使用麦克风：',saved:'已保存：',noLines:'请先填入要录的行。',probe:'开始',personal:'录制我的录音表（中文）',personalHint:'先给你一份第一轮录音表。录完后程序会分析，只对还分不清的地方再加几行，最多 3 轮，然后生成你的个人录音表。戴耳机，跟着节拍器一拍念一个字，保持在同一个音高上。',pitch:'音高',manual:'高级：手动输入补录行（给已有声库补录用）',review:'检查切点',adapt:'分析这一轮',adapting:'正在分析，可能需要几分钟…',incomplete:n=>`还有 ${n} 条没有录。`,nextRound:(r,n)=>`第 ${r} 轮已分析，新增 ${n} 行，已加到列表末尾，录完后先检查切点再分析。`,finished:p=>`完成。你的录音表：${p}`,undecided:'仍未确定（按分开处理）：',round:r=>`第 ${r} 轮`},
-en:{title:'Recording',setup:'New recording session',linesHint:'Each line is a string of syllables joined by underscores, sung in order on the beat.',layers:'Pitch layers (space separated)',bpm:'Tempo (BPM)',reftone:'Play a reference tone before recording',create:'New session',or:'or continue a session:',open:'Open',layer:'Pitch layer',mic:'Enable microphone',tone:'Reference tone',phones:'Use headphones so the click is not recorded.',record:'Record',play:'Play',prev:'Previous',next:'Next',counts:'Recorded',micReady:'Microphone enabled.',micFail:'Could not use the microphone: ',saved:'Saved: ',noLines:'Enter the lines to record first.',probe:'Start',personal:'Record my recording list (Mandarin)',personalHint:'You get a round 1 list first. After you record it, the analysis adds a few lines only for what it cannot tell apart yet, at most 3 rounds, and then writes your personal recording list. Use headphones and chant one syllable per beat on one pitch.',pitch:'Pitch',manual:'Advanced: enter supplement lines by hand (for an existing voicebank)',review:'Check boundaries',adapt:'Analyze this round',adapting:'Analyzing, this can take a few minutes…',incomplete:n=>`${n} takes are not recorded yet.`,nextRound:(r,n)=>`Round ${r} analyzed: ${n} lines were added at the end of the list. Record them, check boundaries, then analyze again.`,finished:p=>`Done. Your recording list: ${p}`,undecided:'Still undecided (kept separate):',round:r=>`Round ${r}`}};
+zh:{title:'录音',setup:'新建录音会话',linesHint:'每行是一串用下划线连接的音节，按顺序在节拍上唱出来。',layers:'音高层（空格分隔）',bpm:'速度 BPM',reftone:'录前播放参考音',create:'新建会话',or:'或继续上次的会话：',open:'打开',layer:'音高层',mic:'启用麦克风',tone:'参考音',phones:'请戴耳机，避免节拍声被录进去。',record:'录制',play:'回放',prev:'上一行',next:'下一行',counts:'已录',micReady:'麦克风已启用。',micFail:'无法使用麦克风：',saved:'已保存：',noLines:'请先填入要录的行。',metro:'节拍声',metroHint:'关掉后不发声，屏幕上的字仍按节奏高亮；这样录的行，检查切点时会列出全部音节让你手动标。',probe:'开始',personal:'录制我的录音表（中文）',personalHint:'先给你一份第一轮录音表。录完后程序会分析，只对还分不清的地方再加几行，最多 3 轮，然后生成你的个人录音表。戴耳机，跟着节拍器一拍念一个字，保持在同一个音高上。',pitch:'音高',manual:'高级：手动输入补录行（给已有声库补录用）',review:'检查切点',adapt:'分析这一轮',adapting:'正在分析，可能需要几分钟…',incomplete:n=>`还有 ${n} 条没有录。`,nextRound:(r,n)=>`第 ${r} 轮已分析，新增 ${n} 行，已加到列表末尾，录完后先检查切点再分析。`,finished:p=>`完成。你的录音表：${p}`,undecided:'仍未确定（按分开处理）：',round:r=>`第 ${r} 轮`},
+en:{title:'Recording',setup:'New recording session',linesHint:'Each line is a string of syllables joined by underscores, sung in order on the beat.',layers:'Pitch layers (space separated)',bpm:'Tempo (BPM)',reftone:'Play a reference tone before recording',create:'New session',or:'or continue a session:',open:'Open',layer:'Pitch layer',mic:'Enable microphone',tone:'Reference tone',phones:'Use headphones so the click is not recorded.',record:'Record',play:'Play',prev:'Previous',next:'Next',counts:'Recorded',micReady:'Microphone enabled.',micFail:'Could not use the microphone: ',saved:'Saved: ',noLines:'Enter the lines to record first.',metro:'Metronome sound',metroHint:'When off, nothing is played and the syllables still light up on the beat; every syllable of such takes is listed for manual marking.',probe:'Start',personal:'Record my recording list (Mandarin)',personalHint:'You get a round 1 list first. After you record it, the analysis adds a few lines only for what it cannot tell apart yet, at most 3 rounds, and then writes your personal recording list. Use headphones and chant one syllable per beat on one pitch.',pitch:'Pitch',manual:'Advanced: enter supplement lines by hand (for an existing voicebank)',review:'Check boundaries',adapt:'Analyze this round',adapting:'Analyzing, this can take a few minutes…',incomplete:n=>`${n} takes are not recorded yet.`,nextRound:(r,n)=>`Round ${r} analyzed: ${n} lines were added at the end of the list. Record them, check boundaries, then analyze again.`,finished:p=>`Done. Your recording list: ${p}`,undecided:'Still undecided (kept separate):',round:r=>`Round ${r}`}};
 const $=id=>document.getElementById(id);
 let lang=localStorage.getItem('phonoweave.language')||'zh',S=null,layer='',index=0,stream=null,ctx=null,src=null,proc=null,analyser=null,chunks=[],capStart=null,busy=false,ever=null;
 const t=k=>T[lang][k];
@@ -100,7 +102,7 @@ function setStatus(s,err=false){$('status').textContent=s;$('status').classList.
 function applyLang(){
   document.documentElement.lang=lang==='zh'?'zh-CN':'en';localStorage.setItem('phonoweave.language',lang);
   $('zh').classList.toggle('active',lang==='zh');$('en').classList.toggle('active',lang==='en');
-  [['title','title'],['t-setup','setup'],['t-lines-hint','linesHint'],['t-layers','layers'],['t-bpm','bpm'],['t-reftone','reftone'],['create','create'],['t-or','or'],['open','open'],['t-layer','layer'],['mic','mic'],['tone','tone'],['t-phones','phones'],['record','record'],['play','play'],['prev','prev'],['next','next'],['probe','probe'],['t-personal','personal'],['t-personal-hint','personalHint'],['t-pitch','pitch'],['t-bpm2','bpm'],['t-manual','manual'],['review','review'],['adapt','adapt']].forEach(([id,k])=>$(id).textContent=t(k));
+  [['title','title'],['t-setup','setup'],['t-lines-hint','linesHint'],['t-layers','layers'],['t-bpm','bpm'],['t-reftone','reftone'],['create','create'],['t-or','or'],['open','open'],['t-layer','layer'],['mic','mic'],['tone','tone'],['t-phones','phones'],['record','record'],['play','play'],['prev','prev'],['next','next'],['probe','probe'],['t-personal','personal'],['t-personal-hint','personalHint'],['t-pitch','pitch'],['t-bpm2','bpm'],['t-manual','manual'],['review','review'],['adapt','adapt'],['t-metro','metro'],['t-metro-hint','metroHint']].forEach(([id,k])=>$(id).textContent=t(k));
   if(S)render();
 }
 async function api(path,body){
@@ -120,6 +122,8 @@ function enter(d){
 }
 function isDone(l,i){return S.completed[l].includes(i)}
 const shown=x=>x.replace(/v/g,'ü');
+$('metro').checked=localStorage.getItem('phonoweave.metronome')!=='off';
+$('metro').onchange=()=>localStorage.setItem('phonoweave.metronome',$('metro').checked?'on':'off');
 function roundInfo(){const r=S.rounds||[];$('round-info').textContent=r.length?T[lang].round(r.length):''}
 $('probe').onclick=async()=>{
   try{const d=await api('/api/probe/session',{layers:$('probe-pitch').value,bpm:Number($('probe-bpm').value)});enter(d);roundInfo()}
@@ -176,6 +180,7 @@ function tone(freq,when,len){
 }
 let noiseBuffer=null;
 function click(when,accent){
+  if(!$('metro').checked)return;
   const f=freqOf(layer),g=ctx.createGain();
   if(f){
     const o=ctx.createOscillator();o.type='triangle';o.frequency.value=accent?2*f:f;
@@ -243,7 +248,7 @@ async function record(){
     document.querySelectorAll('.token').forEach(x=>x.classList.remove('hot'));
     const samples=stopCapture(),sr=ctx.sampleRate;
     const beats=times.map(w=>Math.round((w-capStart)*1000));
-    const q=new URLSearchParams({layer,index,sample_rate:sr,beats:beats.join(',')});
+    const q=new URLSearchParams({layer,index,sample_rate:sr,beats:beats.join(','),click:$('metro').checked?'1':'0'});
     const r=await fetch('/api/supplement/recording?'+q,{method:'POST',headers:{'Content-Type':'audio/wav'},body:encodeWav(samples,sr)});
     const d=await r.json();if(!r.ok)throw new Error(d.error||'save failed');
     if(!S.completed[layer].includes(index))S.completed[layer].push(index);

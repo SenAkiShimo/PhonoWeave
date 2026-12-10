@@ -29,7 +29,7 @@ button.lang.active{background:var(--ink);color:#fff}
 button:disabled{opacity:.45;cursor:default}
 canvas{width:100%;height:220px;border:1px solid var(--line);border-radius:4px;background:#fbfbf9;cursor:ew-resize;margin-top:8px}
 .hint{color:var(--muted)}
-.legend span{display:inline-block;width:12px;height:12px;border-radius:2px;margin:0 4px -1px 10px}
+.legend .sw{display:inline-block;width:12px;height:12px;border-radius:2px;margin:0 4px -1px 10px}
 #status{color:var(--muted);margin-top:8px;min-height:20px}
 #status.error{color:var(--danger)}
 </style>
@@ -38,12 +38,12 @@ canvas{width:100%;height:220px;border:1px solid var(--line);border-radius:4px;ba
 <header><strong>PHONOWEAVE</strong><a href="/supplement" id="back"></a><span id="title"></span><span class="spacer"></span>
 <button class="lang" id="zh">中文</button><button class="lang" id="en">EN</button></header>
 <main>
-<div class="hint" id="summary"></div>
+<div class="row"><span class="hint" id="summary"></span><label><input type="checkbox" id="all"> <span id="t-all"></span></label></div>
 <div class="work">
 <div class="list" id="list"></div>
 <div class="panel">
 <div class="row"><strong id="label"></strong><span class="hint" id="flags"></span></div>
-<div class="hint legend"><span style="background:var(--cons)"></span><span id="t-cons"></span><span style="background:var(--vow)"></span><span id="t-vowel"></span></div>
+<div class="hint legend"><span class="sw" style="background:var(--cons)"></span><span id="t-cons"></span><span class="sw" style="background:var(--vow)"></span><span id="t-vowel"></span></div>
 <canvas id="wave"></canvas>
 <div class="hint" id="t-help"></div>
 <div class="row"><button id="play-cv"></button><button id="play-all"></button>
@@ -55,17 +55,18 @@ canvas{width:100%;height:220px;border:1px solid var(--line);border-radius:4px;ba
 <script>
 const T={
 zh:{title:'检查切点',back:'返回录音',cons:'辅音起点',vowel:'元音起点（对齐拍点的位置）',help:'拖动竖线调整；选中一条线后可用 ← → 每次移动 5 毫秒。听起来没问题就直接点"确认"。',playCv:'播放这个音节',playAll:'播放前后',save:'确认并下一个',prev:'上一个',next:'下一个',summary:(n,m)=>`共 ${m} 个音节，其中 ${n} 个需要确认。`,none:'没有需要确认的切点，可以回到录音页面点"分析这一轮"。',saved:'已保存。',loading:'正在检测切点…',
-flags:{weak_vowel_onset:'元音起点不明显',vowel_far_from_beat:'离拍点较远',consonant_length_clamped:'辅音长度异常'}},
+flags:{weak_vowel_onset:'元音起点不明显',vowel_far_from_beat:'离拍点较远',consonant_length_clamped:'辅音长度异常',no_metronome:'录音时没有节拍声',manual:'已手动标记'},all:'显示全部音节',summaryAll:(m)=>`共 ${m} 个音节。`},
 en:{title:'Boundary review',back:'Back to recording',cons:'consonant start',vowel:'vowel onset (aligned to the beat)',help:'Drag a line to move it; after selecting a line, ← → move it by 5 ms. If it sounds right, just confirm.',playCv:'Play syllable',playAll:'Play with context',save:'Confirm and next',prev:'Previous',next:'Next',summary:(n,m)=>`${m} syllables, ${n} to check.`,none:'Nothing to check. Go back to the recording page and analyze the round.',saved:'Saved.',loading:'Detecting boundaries…',
-flags:{weak_vowel_onset:'unclear vowel onset',vowel_far_from_beat:'far from the beat',consonant_length_clamped:'unusual consonant length'}}};
+flags:{weak_vowel_onset:'unclear vowel onset',vowel_far_from_beat:'far from the beat',consonant_length_clamped:'unusual consonant length',no_metronome:'recorded without metronome sound',manual:'marked by hand'},all:'Show all syllables',summaryAll:(m)=>`${m} syllables.`}};
 const $=id=>document.getElementById(id);
 let lang=localStorage.getItem('phonoweave.language')||'zh',items=[],done=new Set(),pos=0,ctx=null,buffers={},cur=null,drag=null,active='v',view=null;
 const t=k=>T[lang][k];
+const shown=x=>x.replace(/v/g,'ü');
 function setStatus(s,err=false){$('status').textContent=s;$('status').classList.toggle('error',err)}
 function applyLang(){
   document.documentElement.lang=lang==='zh'?'zh-CN':'en';localStorage.setItem('phonoweave.language',lang);
   $('zh').classList.toggle('active',lang==='zh');$('en').classList.toggle('active',lang==='en');
-  [['title','title'],['back','back'],['t-cons','cons'],['t-vowel','vowel'],['t-help','help'],['play-cv','playCv'],['play-all','playAll'],['save','save'],['prev','prev'],['next','next']].forEach(([id,k])=>$(id).textContent=t(k));
+  [['title','title'],['back','back'],['t-cons','cons'],['t-vowel','vowel'],['t-help','help'],['play-cv','playCv'],['play-all','playAll'],['save','save'],['prev','prev'],['next','next'],['t-all','all']].forEach(([id,k])=>$(id).textContent=t(k));
   renderList();if(cur)show();
 }
 async function api(path,body){
@@ -73,7 +74,7 @@ async function api(path,body){
   const d=await r.json();if(!r.ok)throw new Error(d.error||'error');return d;
 }
 function renderList(){
-  $('list').innerHTML=items.map((x,i)=>`<div class="item ${i===pos?'sel':''}" data-i="${i}"><span class="no">${i+1}</span><span class="txt">${x.syllable} · ${x.layer}</span><span class="ok">${done.has(i)?'✓':''}</span></div>`).join('');
+  $('list').innerHTML=items.map((x,i)=>`<div class="item ${i===pos?'sel':''}" data-i="${i}"><span class="no">${i+1}</span><span class="txt">${shown(x.syllable)} · ${x.layer}</span><span class="ok">${done.has(i)?'✓':''}</span></div>`).join('');
   document.querySelectorAll('.item').forEach(el=>el.onclick=()=>{pos=Number(el.dataset.i);load()});
 }
 async function buffer(item){
@@ -91,7 +92,7 @@ async function load(){
 }
 function show(){
   const x=cur.item;
-  $('label').textContent=`${pos+1} / ${items.length} · ${x.syllable} · ${x.layer} · ${x.wav}`;
+  $('label').textContent=`${pos+1} / ${items.length} · ${shown(x.syllable)} · ${x.layer} · ${x.wav}`;
   $('flags').textContent=x.flags.map(f=>t('flags')[f]||f).join('，');
   draw();
 }
@@ -136,13 +137,16 @@ $('save').onclick=async()=>{
 $('prev').onclick=()=>{if(pos>0){pos--;load()}};
 $('next').onclick=()=>{if(pos<items.length-1){pos++;load()}};
 $('zh').onclick=()=>{lang='zh';applyLang()};$('en').onclick=()=>{lang='en';applyLang()};
-(async()=>{
-  applyLang();setStatus(t('loading'));
-  try{const d=await api('/api/review/items');items=d.items;
-    $('summary').textContent=T[lang].summary(items.length,d.tokens);setStatus(items.length?'':t('none'));
-    renderList();if(items.length)await load();}
+async function refresh(){
+  setStatus(t('loading'));
+  try{const d=await api('/api/review/items',{all:$('all').checked});items=d.items;pos=Math.min(pos,Math.max(items.length-1,0));
+    done=new Set(items.map((x,i)=>x.flags.includes('manual')?i:-1).filter(i=>i>=0));
+    $('summary').textContent=$('all').checked?T[lang].summaryAll(d.tokens):T[lang].summary(items.length,d.tokens);
+    setStatus(items.length?'':t('none'));renderList();if(items.length)await load();}
   catch(e){setStatus(e.message,true)}
-})();
+}
+$('all').onchange=()=>{pos=0;refresh()};
+applyLang();refresh();
 </script>
 </body>
 </html>

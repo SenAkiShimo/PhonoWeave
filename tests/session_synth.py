@@ -49,7 +49,7 @@ def consonant(onset, final, f0, rng):
     if onset in STOP:
         closure, asp, burst = STOP[onset]
         return np.concatenate([np.zeros(int(closure * SR)), noise(burst, 0.012, rng, rounded) * 2,
-                               noise(burst, asp, rng, rounded) if asp else np.zeros(0)])
+                               noise(2500, asp, rng, rounded) if asp else np.zeros(0)])
     if onset in NASAL:
         duration, formants = NASAL[onset]
         return harmonic(f0, duration, formants, rng, rounded) * 0.35

@@ -104,6 +104,7 @@ def save_take(
     wav_bytes: bytes,
     sample_rate: int,
     beats_ms: list[float],
+    click: bool = True,
 ) -> Path:
     if len(wav_bytes) < 44 or wav_bytes[:4] != b"RIFF" or wav_bytes[8:12] != b"WAVE":
         raise ValueError("recording is not a WAV file")
@@ -123,6 +124,7 @@ def save_take(
                 "sample_rate": sample_rate,
                 "bpm": session["bpm"],
                 "beats_ms": beats_ms,
+                "click": click,
             },
             ensure_ascii=False,
             indent=2,

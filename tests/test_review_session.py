@@ -28,3 +28,19 @@ def test_review_rejects_paths_outside_the_session(tmp_path: Path) -> None:
     wav = next((tmp_path / "C4").glob("*.wav")).name
     with pytest.raises(ValueError):
         save_boundary(tmp_path, f"C4/{wav}", 0, 300.0, 200.0)
+
+
+def test_takes_without_metronome_list_every_syllable(tmp_path: Path) -> None:
+    build(tmp_path, [["sa", "su", "ba", "bi", "ma", "ta", "ti", "shi"]], layers=(("C4", 262.0),))
+    info = next((tmp_path / "C4").glob("*.json"))
+    take = json.loads(info.read_text())
+    take["click"] = False
+    info.write_text(json.dumps(take))
+    items = review_items(tmp_path)["items"]
+    assert len(items) == 8
+    assert all("no_metronome" in item["flags"] for item in items)
+
+
+def test_show_all_lists_unflagged_syllables(tmp_path: Path) -> None:
+    build(tmp_path, [["sa", "su", "ba", "bi", "ma", "ta", "ti", "shi"]], layers=(("C4", 262.0),))
+    assert len(review_items(tmp_path, show_all=True)["items"]) == 8

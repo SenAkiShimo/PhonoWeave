@@ -414,7 +414,7 @@ class _Handler(BaseHTTPRequestHandler):
                 if session_dir is None:
                     raise ValueError("no active recording session")
                 if path == "/api/review/items":
-                    self._json(review_items(session_dir))
+                    self._json(review_items(session_dir, bool(payload.get("all", False))))
                 elif path == "/api/review/save":
                     save_boundary(
                         session_dir,
@@ -465,6 +465,7 @@ class _Handler(BaseHTTPRequestHandler):
                     self.rfile.read(min(length, 64 * 1024 * 1024 + 1)),
                     int(query.get("sample_rate", ["0"])[0]),
                     beats,
+                    query.get("click", ["1"])[0] != "0",
                 )
                 self._json({"saved": str(saved)})
             except ValueError as exc:

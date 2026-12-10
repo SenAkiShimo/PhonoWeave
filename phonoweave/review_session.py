@@ -14,7 +14,7 @@ def new_probe_session(root: Path, layers: list[str], bpm: int) -> Path:
     return write_probe_session(root, layers, bpm, probe_lines())
 
 
-def review_items(session: Path) -> dict:
+def review_items(session: Path, show_all: bool = False) -> dict:
     session = session.expanduser().resolve()
     report = build_session_oto(session)
     items = []
@@ -23,7 +23,7 @@ def review_items(session: Path) -> dict:
             key = f"{layer}/{take['wav']}"
             for token in take["tokens"]:
                 flags = list(token["flags"])
-                if flags and flags != ["manual"]:
+                if show_all or (flags and flags != ["manual"]):
                     items.append(
                         {
                             "key": key,
