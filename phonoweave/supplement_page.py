@@ -174,10 +174,23 @@ function tone(freq,when,len){
   g.gain.setValueAtTime(0.12,when+len-0.08);g.gain.exponentialRampToValueAtTime(0.0001,when+len);
   o.connect(g);g.connect(ctx.destination);o.start(when);o.stop(when+len+0.02);
 }
+let noiseBuffer=null;
 function click(when,accent){
-  const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=accent?1000:700;
-  g.gain.setValueAtTime(0.06,when);g.gain.exponentialRampToValueAtTime(0.0001,when+0.06);
-  o.connect(g);g.connect(ctx.destination);o.start(when);o.stop(when+0.07);
+  const f=freqOf(layer),g=ctx.createGain();
+  if(f){
+    const o=ctx.createOscillator();o.type='triangle';o.frequency.value=accent?2*f:f;
+    g.gain.setValueAtTime(0.0001,when);g.gain.exponentialRampToValueAtTime(accent?0.16:0.12,when+0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001,when+0.09);
+    o.connect(g);g.connect(ctx.destination);o.start(when);o.stop(when+0.1);
+    return;
+  }
+  if(!noiseBuffer){
+    noiseBuffer=ctx.createBuffer(1,Math.floor(ctx.sampleRate*0.03),ctx.sampleRate);
+    const d=noiseBuffer.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  }
+  const n=ctx.createBufferSource();n.buffer=noiseBuffer;
+  g.gain.setValueAtTime(accent?0.12:0.08,when);g.gain.exponentialRampToValueAtTime(0.0001,when+0.03);
+  n.connect(g);g.connect(ctx.destination);n.start(when);
 }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function startCapture(){
