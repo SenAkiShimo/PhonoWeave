@@ -81,7 +81,7 @@ lengths:(c)=>`consonant ${c} ms`,summary:(n,m)=>`${m} syllables, ${n} to check.`
 none:'Nothing to check. Go back to the recording page and analyze the round.',saved:'Saved.',loading:'Detecting boundaries…',allDone:'Everything on this page is confirmed. Go back and analyze the round.',
 flags:{weak_vowel_onset:'unclear vowel onset',vowel_far_from_beat:'far from the beat',consonant_length_clamped:'unusual consonant length',no_metronome:'recorded without metronome sound',manual:'marked by hand'}}};
 const $=id=>document.getElementById(id);
-let lang=localStorage.getItem('phonoweave.language')||'zh',items=[],done=new Set(),pos=0,ctx=null,buffers={},cur=null,drag=false,active='v',view=null,zoom=1,specCache=null,playing=null;
+let lang=localStorage.getItem('phonoweave.language')||'zh',items=[],done=new Set(),pos=0,ctx=null,buffers={},cur=null,drag=false,active='v',view=null,specCache=null,playing=null;
 const t=k=>T[lang][k];
 const shown=x=>x.replace(/v/g,'ü');
 function setStatus(s,err=false){$('status').textContent=s;$('status').classList.toggle('error',err)}
@@ -112,13 +112,27 @@ async function load(){
   const item=items[pos];
   try{cur={item,c:item.onset?item.consonant_ms:item.vowel_ms,v:item.vowel_ms,buf:await buffer(item)}}
   catch(e){setStatus(e.message,true);return}
-  active=item.onset?'c':'v';zoom=1;specCache=null;renderList();show();
+  active=item.onset?'c':'v';specCache=null;initialView();renderList();show();
   if($('autoplay').checked)playSyllable();
 }
-function window_(){
+function initialView(){
   const x=cur.item,a=Math.min(cur.c,x.beat_ms)-150,b=Math.max(cur.v,x.beat_ms)+260;
-  const mid=(a+b)/2,half=(b-a)/2/zoom;
-  return {start:Math.max(0,mid-half),end:Math.min(cur.buf.duration*1000,mid+half)};
+  view={start:Math.max(0,a),end:Math.min(cur.buf.duration*1000,b)};
+}
+function zoomBy(factor){
+  const mid=active==='c'?cur.c:cur.v,width=(view.end-view.start)/factor;
+  const total=cur.buf.duration*1000,w=Math.min(Math.max(width,40),total);
+  let start=mid-w/2;start=Math.max(0,Math.min(start,total-w));
+  view={start,end:start+w};specCache=null;draw();
+}
+function keepVisible(ms){
+  const width=view.end-view.start,margin=width*0.06,total=cur.buf.duration*1000;
+  let shift=0;
+  if(ms>view.end-margin)shift=ms-(view.end-margin);
+  else if(ms<view.start+margin)shift=ms-(view.start+margin);
+  if(!shift)return;
+  const start=Math.max(0,Math.min(view.start+shift,total-width));
+  view={start,end:start+width};
 }
 function show(){
   const x=cur.item;
@@ -156,7 +170,6 @@ function spectrogram(w,h){
   specCache={key,img};return img;
 }
 function draw(){
-  view=window_();
   const d=window.devicePixelRatio||1,spec=$('spec'),wave=$('wave');
   const ms2x=(ms,w)=>(ms-view.start)/(view.end-view.start)*w;
   const sw=Math.floor(spec.clientWidth),sh=Math.floor(spec.clientHeight);
@@ -189,6 +202,7 @@ window.onmouseup=()=>{drag=false};
 function move(ms){
   if(active==='c')cur.c=Math.min(ms,cur.v-3);
   else{cur.v=Math.max(ms,cur.item.onset?cur.c+3:0);if(!cur.item.onset)cur.c=cur.v}
+  keepVisible(active==='c'?cur.c:cur.v);
   draw();
 }
 function play(from,to){
@@ -207,8 +221,8 @@ async function confirm_(){
 }
 $('pick-c').onclick=()=>{active='c';draw()};
 $('pick-v').onclick=()=>{active='v';draw()};
-$('zoom-in').onclick=()=>{zoom=Math.min(zoom*1.6,12);draw()};
-$('zoom-out').onclick=()=>{zoom=Math.max(zoom/1.6,0.4);draw()};
+$('zoom-in').onclick=()=>zoomBy(1.6);
+$('zoom-out').onclick=()=>zoomBy(1/1.6);
 $('play-cv').onclick=playSyllable;$('play-v').onclick=playVowel;
 $('save').onclick=confirm_;
 $('prev').onclick=()=>{if(pos>0){pos--;load()}};
@@ -223,8 +237,8 @@ window.onkeydown=ev=>{
   else if(ev.key==='v'||ev.key==='V'){playVowel()}
   else if(ev.key==='Enter'){ev.preventDefault();confirm_()}
   else if(ev.key==='Backspace'){ev.preventDefault();if(pos>0){pos--;load()}}
-  else if(ev.key==='+'||ev.key==='='){zoom=Math.min(zoom*1.6,12);draw()}
-  else if(ev.key==='-'){zoom=Math.max(zoom/1.6,0.4);draw()}
+  else if(ev.key==='+'||ev.key==='='){zoomBy(1.6)}
+  else if(ev.key==='-'){zoomBy(1/1.6)}
 };
 window.onresize=()=>{if(cur){specCache=null;draw()}};
 $('zh').onclick=()=>{lang='zh';applyLang()};$('en').onclick=()=>{lang='en';applyLang()};
