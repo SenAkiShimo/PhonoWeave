@@ -65,11 +65,45 @@ def save_boundary(session: Path, key: str, index: int, consonant_ms: float, vowe
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def run_round(session: Path) -> dict:
+def list_sessions(root: Path) -> list[dict]:
+    from .supplement_session import load_session
+
+    root = root.expanduser().resolve()
+    if not root.is_dir():
+        return []
+    sessions = []
+    for directory in sorted(root.glob("session_*"), reverse=True):
+        if not (directory / "session.json").is_file():
+            continue
+        try:
+            loaded = load_session(directory)
+        except (ValueError, KeyError, json.JSONDecodeError):
+            continue
+        total = len(loaded["lines"]) * len(loaded["layers"])
+        done = sum(len(indexes) for indexes in loaded["completed"].values())
+        sessions.append(
+            {
+                "directory": str(directory),
+                "name": directory.name,
+                "layers": loaded["layers"],
+                "recorded": done,
+                "total": total,
+                "rounds": len(loaded.get("rounds") or [1]),
+                "finished": (directory / "plan" / "reclist.txt").is_file(),
+            }
+        )
+    return sessions
+
+
+def run_round(session: Path, force: bool = False) -> dict:
     session = session.expanduser().resolve()
     done, total = recorded_everything(session)
     if done < total:
         return {"status": "incomplete", "missing": total - done}
+    if not force:
+        unchecked = review_items(session)["items"]
+        if unchecked:
+            return {"status": "needs_review", "flagged": len(unchecked)}
     result = adapt(session)
     payload = {
         "round": result.round,

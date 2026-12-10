@@ -20,6 +20,7 @@ LEAD_MS = 30.0
 VC_LEAD_MS = 150.0
 CV_TAIL_GUARD_MS = 20.0
 CONFIDENT_RISE = 0.6
+LABIAL_O = {"b", "p", "m", "f"}
 
 CONSONANT_MS = {
     "b": (20, 50, 150), "d": (20, 50, 150), "g": (20, 50, 150),
@@ -63,6 +64,8 @@ def syllable_parts(token: str) -> tuple[str | None, str]:
     base, final = parsed
     stub = OtoEntry(Path("."), Path("."), token, 0.0, 0.0, 0.0, 0.0, 0.0, 0)
     structure = structure_for(MandarinObservation(stub, base, final, token))
+    if structure.onset in LABIAL_O and structure.final == "o":
+        return structure.onset, "uo"
     return structure.onset, structure.final
 
 

@@ -13,7 +13,7 @@ from .probe import LINE_LENGTH, TOKENS_PER_CONTEXT, TOKENS_PER_TAIL, _arrange, t
 from .vowel_tail import VowelTailAnalysis, analyze_vowel_tails
 
 
-MAX_ROUNDS = 3
+MAX_ROUNDS = 2
 PENDING = {"unclear", "untested"}
 
 

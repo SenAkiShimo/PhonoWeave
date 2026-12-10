@@ -13,10 +13,10 @@ def test_probe_covers_every_context_and_tail() -> None:
     lines = probe_lines(seed=1)
     pool = syllable_pool()
     contexts = context_counts(lines)
-    assert all(contexts[key] >= 8 for key in pool)
-    assert min(tail_counts(lines).values()) >= 8
+    assert all(contexts[key] >= 6 for key in pool)
+    assert min(tail_counts(lines).values()) >= 6
     assert all(a != b for line in lines for a, b in zip(line, line[1:]))
-    assert len(lines) < 80
+    assert len(lines) < 60
 
 
 def _pair(left, right, verdict):

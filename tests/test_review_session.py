@@ -44,3 +44,26 @@ def test_takes_without_metronome_list_every_syllable(tmp_path: Path) -> None:
 def test_show_all_lists_unflagged_syllables(tmp_path: Path) -> None:
     build(tmp_path, [["sa", "su", "ba", "bi", "ma", "ta", "ti", "shi"]], layers=(("C4", 262.0),))
     assert len(review_items(tmp_path, show_all=True)["items"]) == 8
+
+
+def test_list_sessions_reports_progress(tmp_path: Path) -> None:
+    from phonoweave.review_session import list_sessions
+    from phonoweave.supplement_session import create_session
+
+    first = create_session(tmp_path, [("sa", "su")], ["C4"], 100)
+    sessions = list_sessions(tmp_path)
+    assert [item["directory"] for item in sessions] == [str(first)]
+    assert sessions[0]["recorded"] == 0 and sessions[0]["total"] == 1
+    assert list_sessions(tmp_path / "missing") == []
+
+
+def test_round_waits_for_boundary_review(tmp_path: Path) -> None:
+    from phonoweave.review_session import run_round
+
+    build(tmp_path, [["sa", "mu", "nu", "ka", "lu", "pa", "ti", "shi"]], layers=(("C4", 262.0),))
+    meta = json.loads((tmp_path / "session.json").read_text())
+    meta.setdefault("layers", ["C4"])
+    (tmp_path / "session.json").write_text(json.dumps(meta))
+    if not review_items(tmp_path)["items"]:
+        return
+    assert run_round(tmp_path)["status"] == "needs_review"

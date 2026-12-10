@@ -29,7 +29,14 @@ from .gui_model import GuiAnalysisSnapshot, analyze_for_gui
 from .gui_page_remake import HTML
 from .profile import profile_yaml
 from .review_page import HTML as REVIEW_HTML
-from .review_session import new_probe_session, review_items, run_round, save_boundary, wav_for
+from .review_session import (
+    list_sessions,
+    new_probe_session,
+    review_items,
+    run_round,
+    save_boundary,
+    wav_for,
+)
 from .supplement_page import HTML as SUPPLEMENT_HTML
 from .supplement_session import (
     create_session as create_supplement_session,
@@ -267,6 +274,11 @@ class _Handler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 self._json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
             return
+        if path == "/api/supplement/sessions":
+            with _STATE_LOCK:
+                root = _STATE.supplement_root
+            self._json({"root": str(root), "sessions": list_sessions(root)})
+            return
         if path == "/api/supplement/defaults":
             with _STATE_LOCK:
                 self._json(_STATE.supplement_defaults or {})
@@ -425,7 +437,7 @@ class _Handler(BaseHTTPRequestHandler):
                     )
                     self._json({"saved": True})
                 else:
-                    result = run_round(session_dir)
+                    result = run_round(session_dir, bool(payload.get("force", False)))
                     if result.get("status") == "next_round":
                         result["session"] = load_supplement_session(session_dir)
                     self._json(result)

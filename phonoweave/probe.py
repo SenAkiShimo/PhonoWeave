@@ -12,8 +12,9 @@ from .starter import _TABLE
 
 
 LINE_LENGTH = 8
-TOKENS_PER_CONTEXT = 8
-TOKENS_PER_TAIL = 8
+TOKENS_PER_CONTEXT = 6
+TOKENS_PER_TAIL = 6
+EXCLUDED = {"lo"}
 
 
 def syllable_pool() -> dict[tuple[str, str], list[str]]:
@@ -21,6 +22,8 @@ def syllable_pool() -> dict[tuple[str, str], list[str]]:
     for onset_spelling, finals in _TABLE.items():
         for final_spelling in finals.split():
             syllable = onset_spelling + final_spelling
+            if syllable in EXCLUDED:
+                continue
             onset, final = syllable_parts(syllable)
             if onset is None:
                 continue
@@ -122,7 +125,7 @@ def probe_lines(
             if (have := context_counts(lines)[key]) < tokens_per_context
         }
         counts = tail_counts(lines)
-        short_tails = {tail: tokens_per_tail - counts[tail] for tail in all_tails if counts[tail] < tokens_per_tail}
+        short_tails = {tail: tokens_per_tail - counts[tail] + 1 for tail in all_tails if counts[tail] < tokens_per_tail}
         if not short_contexts and not short_tails:
             break
         extra = targeted_tokens(short_contexts, short_tails, rng)

@@ -48,3 +48,15 @@ def test_manual_boundaries_override_detection(tmp_path: Path) -> None:
     token = build_session_oto(tmp_path)["layers"]["C4"][0]["tokens"][2]
     assert token["consonant_ms"] == 1234.0 and token["vowel_ms"] == 1290.0
     assert token["flags"] == ["manual"] or token["flags"] == ("manual",)
+
+
+def test_labial_o_is_uo() -> None:
+    assert syllable_parts("bo") == ("b", "uo")
+    assert syllable_parts("fo") == ("f", "uo")
+    assert syllable_parts("lo") == ("l", "o")
+
+
+def test_probe_skips_lo() -> None:
+    from phonoweave.probe import probe_lines
+
+    assert all("lo" not in line for line in probe_lines())
