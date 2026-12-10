@@ -70,13 +70,13 @@ canvas{display:block;width:100%;border:1px solid var(--line);background:#fff;cur
 const T={
 zh:{title:'检查切点',back:'返回录音',all:'显示全部音节',autoplay:'切换时自动播放',
 pickC:'红线：辅音开始',pickV:'蓝线：元音开始',playCv:'播放音节',playV:'从蓝线播放',save:'确认并下一个',prev:'上一个',next:'下一个',
-keys:'<b>1</b>/<b>2</b> 选红线/蓝线　<b>←</b><b>→</b> 移动 5 毫秒（按住 <b>Shift</b> 为 1 毫秒）　<b>空格</b> 播放音节　<b>V</b> 从蓝线播放　<b>回车</b> 确认并下一个　<b>Backspace</b> 上一个　点击或拖动图上任意位置，会把选中的线移过去。<br>红线放在辅音刚开始（频谱上出现噪声或爆破的地方）；蓝线放在元音刚开始（频谱上出现清晰横带的地方，也就是对齐拍点的位置）。从蓝线播放时应该只听到元音。',
+keys:'<b>1</b>/<b>2</b> 选红线/蓝线　<b>←</b><b>→</b> 移动 5 毫秒（按住 <b>Shift</b> 为 1 毫秒）　<b>空格</b> 播放音节　<b>V</b> 从蓝线播放　<b>回车</b> 确认并下一个　<b>Backspace</b> 上一个　在图上按住鼠标拖动，就会拖离按下位置最近的那条线。你缩放好的视图大小会一直保留。<br>红线放在辅音刚开始（频谱上出现噪声或爆破的地方）；蓝线放在元音刚开始（频谱上出现清晰横带的地方，也就是对齐拍点的位置）。从蓝线播放时应该只听到元音。',
 lengths:(c)=>`辅音长 ${c} 毫秒`,summary:(n,m)=>`共 ${m} 个音节，其中 ${n} 个需要确认。`,summaryAll:(m)=>`共 ${m} 个音节。`,
 none:'没有需要确认的切点，可以回到录音页面点"分析这一轮"。',saved:'已保存。',loading:'正在检测切点…',allDone:'这一页都确认完了，可以回到录音页面点"分析这一轮"。',
 flags:{weak_vowel_onset:'元音起点不明显',vowel_far_from_beat:'离拍点较远',consonant_length_clamped:'辅音长度异常',no_metronome:'录音时没有节拍声',manual:'已手动标记'}},
 en:{title:'Boundary review',back:'Back to recording',all:'Show all syllables',autoplay:'Play when switching',
 pickC:'Red: consonant start',pickV:'Blue: vowel onset',playCv:'Play syllable',playV:'Play from blue',save:'Confirm and next',prev:'Previous',next:'Next',
-keys:'<b>1</b>/<b>2</b> select red/blue　<b>←</b><b>→</b> move 5 ms (<b>Shift</b>: 1 ms)　<b>Space</b> play syllable　<b>V</b> play from blue　<b>Enter</b> confirm and next　<b>Backspace</b> previous　Clicking or dragging on the picture moves the selected line there.<br>Put red where the consonant starts (noise or burst appears in the spectrogram) and blue where the vowel starts (clear horizontal bands appear; this is the point aligned to the beat). Playing from blue should sound like the vowel only.',
+keys:'<b>1</b>/<b>2</b> select red/blue　<b>←</b><b>→</b> move 5 ms (<b>Shift</b>: 1 ms)　<b>Space</b> play syllable　<b>V</b> play from blue　<b>Enter</b> confirm and next　<b>Backspace</b> previous　Press near a line and drag: you move the line closest to where you pressed. The zoom you set is kept for the next syllables.<br>Put red where the consonant starts (noise or burst appears in the spectrogram) and blue where the vowel starts (clear horizontal bands appear; this is the point aligned to the beat). Playing from blue should sound like the vowel only.',
 lengths:(c)=>`consonant ${c} ms`,summary:(n,m)=>`${m} syllables, ${n} to check.`,summaryAll:(m)=>`${m} syllables.`,
 none:'Nothing to check. Go back to the recording page and analyze the round.',saved:'Saved.',loading:'Detecting boundaries…',allDone:'Everything on this page is confirmed. Go back and analyze the round.',
 flags:{weak_vowel_onset:'unclear vowel onset',vowel_far_from_beat:'far from the beat',consonant_length_clamped:'unusual consonant length',no_metronome:'recorded without metronome sound',manual:'marked by hand'}}};
@@ -115,15 +115,23 @@ async function load(){
   active=item.onset?'c':'v';specCache=null;initialView();renderList();show();
   if($('autoplay').checked)playSyllable();
 }
+let viewWidth=Number(localStorage.getItem('phonoweave.review.width'))||0;
 function initialView(){
-  const x=cur.item,a=Math.min(cur.c,x.beat_ms)-150,b=Math.max(cur.v,x.beat_ms)+260;
-  view={start:Math.max(0,a),end:Math.min(cur.buf.duration*1000,b)};
+  const x=cur.item,total=cur.buf.duration*1000;
+  if(viewWidth>0){
+    const w=Math.min(viewWidth,total),mid=(Math.min(cur.c,x.beat_ms)+Math.max(cur.v,x.beat_ms))/2;
+    const start=Math.max(0,Math.min(mid-w/2,total-w));
+    view={start,end:start+w};return;
+  }
+  const a=Math.min(cur.c,x.beat_ms)-150,b=Math.max(cur.v,x.beat_ms)+260;
+  view={start:Math.max(0,a),end:Math.min(total,b)};
 }
 function zoomBy(factor){
   const mid=active==='c'?cur.c:cur.v,width=(view.end-view.start)/factor;
   const total=cur.buf.duration*1000,w=Math.min(Math.max(width,40),total);
   let start=mid-w/2;start=Math.max(0,Math.min(start,total-w));
-  view={start,end:start+w};specCache=null;draw();
+  view={start,end:start+w};viewWidth=w;localStorage.setItem('phonoweave.review.width',String(Math.round(w)));
+  specCache=null;draw();
 }
 function keepVisible(ms){
   const width=view.end-view.start,margin=width*0.06,total=cur.buf.duration*1000;
@@ -195,7 +203,12 @@ function draw(){
 }
 function msAt(ev,canvas){const r=canvas.getBoundingClientRect();return view.start+(ev.clientX-r.left)/r.width*(view.end-view.start)}
 for(const id of ['spec','wave']){
-  $(id).onmousedown=ev=>{if(!cur)return;drag=id;move(msAt(ev,$(id)))};
+  $(id).onmousedown=ev=>{
+    if(!cur)return;
+    const ms=msAt(ev,$(id));
+    if(cur.item.onset)active=Math.abs(ms-cur.c)<Math.abs(ms-cur.v)?'c':'v';
+    drag=id;move(ms);
+  };
 }
 window.onmousemove=ev=>{if(drag)move(msAt(ev,$(drag)))};
 window.onmouseup=()=>{drag=false};
