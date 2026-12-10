@@ -229,6 +229,11 @@ async function confirm_(){
   if(!cur)return;
   try{await api('/api/review/save',{key:cur.item.key,index:cur.item.index,consonant_ms:cur.c,vowel_ms:cur.v});
     done.add(pos);setStatus(t('saved'));
+    try{const fresh=await api('/api/review/take',{key:cur.item.key});
+      const byIndex=new Map(fresh.tokens.map(x=>[x.index,x]));
+      items.forEach((x,i)=>{if(x.key===cur.item.key&&!done.has(i)&&byIndex.has(x.index)){const y=byIndex.get(x.index);
+        x.consonant_ms=y.consonant_ms;x.vowel_ms=y.vowel_ms;x.end_ms=y.end_ms;x.flags=y.flags}});
+    }catch(e){}
     if(pos<items.length-1){pos++;await load()}else{renderList();setStatus(t('allDone'))}}
   catch(e){setStatus(e.message,true)}
 }

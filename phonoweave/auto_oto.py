@@ -14,12 +14,16 @@ from .oto import OtoEntry
 
 HOP_MS = 5.0
 WINDOW_MS = 20.0
-FIRST_SEARCH_MS = 200.0
 SECOND_SEARCH_MS = 120.0
 LEAD_MS = 30.0
 VC_LEAD_MS = 150.0
 CV_TAIL_GUARD_MS = 20.0
 CONFIDENT_RISE = 0.6
+ALIGN_RANGE_MS = 1500.0
+ALIGN_TOLERANCE_MS = 40.0
+MANUAL_SHIFT_MS = 20.0
+LATEST_PEAK_RATIO = 0.5
+SONORANTS = {"m", "n", "l", "r"}
 LABIAL_O = {"b", "p", "m", "f"}
 
 CONSONANT_MS = {
@@ -117,6 +121,8 @@ def _vowel_onset(
     periodic: np.ndarray,
     center_ms: float,
     radius_ms: float,
+    latest: bool = False,
+    quiet: np.ndarray | None = None,
 ) -> tuple[float, float]:
     first = max(_frame(center_ms - radius_ms), 1)
     last = min(_frame(center_ms + radius_ms), len(low) - 8)
@@ -131,8 +137,57 @@ def _vowel_onset(
     after = np.array([periodic[i + 2:i + 7].mean() for i in range(first, last)])
     combined = rise(mid) + 0.5 * rise(low)
     score = combined * after ** 2
+    if quiet is not None:
+        before = np.array([quiet[max(i - 5, 0):i].mean() if i > 0 else 1.0 for i in range(first, last)])
+        score = np.where(before >= 0.5, 0.0, score)
     best = int(np.argmax(score))
+    if latest and score[best] > 0:
+        peaks = [
+            i for i in range(1, len(score) - 1)
+            if score[i] >= LATEST_PEAK_RATIO * score[best] and score[i] >= score[i - 1] and score[i] >= score[i + 1]
+        ]
+        if peaks:
+            best = peaks[-1]
     return _ms(first + best + 1), float(combined[best] * after[best])
+
+
+def _onset_strength(low: np.ndarray, mid: np.ndarray, periodic: np.ndarray) -> np.ndarray:
+    kernel = np.ones(3) / 3
+    count = len(low)
+
+    def rise(values: np.ndarray) -> np.ndarray:
+        smooth = np.convolve(values, kernel, mode="same")
+        out = np.zeros(count)
+        out[1:count - 2] = smooth[3:] - smooth[:count - 3]
+        return np.clip(out, 0.0, None)
+
+    after = np.array([periodic[i + 2:i + 7].mean() if i + 2 < count else 0.0 for i in range(count)])
+    strength = (rise(mid) + 0.5 * rise(low)) * after ** 2
+    scale = np.percentile(strength, 99) if count else 0.0
+    return strength / scale if scale > 0 else strength
+
+
+def _align_lag(strength: np.ndarray, beats_ms: list[float], beat_period_ms: float) -> float:
+    reach = _frame(ALIGN_TOLERANCE_MS)
+    spread = strength.copy()
+    for shift in range(1, reach + 1):
+        spread[shift:] = np.maximum(spread[shift:], strength[:-shift])
+        spread[:-shift] = np.maximum(spread[:-shift], strength[shift:])
+
+    def value(ms: float) -> float:
+        frame = _frame(ms)
+        return float(spread[frame]) if 0 <= frame < len(spread) else 0.0
+
+    best_lag, best_score = 0.0, -np.inf
+    lag = -ALIGN_RANGE_MS
+    while lag <= ALIGN_RANGE_MS:
+        score = sum(value(beat + lag) for beat in beats_ms)
+        score -= value(beats_ms[0] - beat_period_ms + lag) + value(beats_ms[-1] + beat_period_ms + lag)
+        score -= 1e-4 * abs(lag)
+        if score > best_score:
+            best_lag, best_score = lag, score
+        lag += HOP_MS
+    return best_lag
 
 
 def _vowel_level(low: np.ndarray, start_ms: float, length_ms: float = 150.0) -> float:
@@ -147,20 +202,30 @@ def detect_take(
     beats_ms: list[float],
     beat_period_ms: float,
     click: bool = True,
+    fixed_lag: float | None = None,
 ) -> tuple[float, list[TokenBoundary]]:
     low, mid, total, periodic = _envelopes(audio, sample_rate)
     parts = [syllable_parts(token) for token in tokens]
-    first_radius = FIRST_SEARCH_MS if click else 0.45 * beat_period_ms
     second_radius = SECOND_SEARCH_MS if click else 0.35 * beat_period_ms
 
-    first_pass = [_vowel_onset(low, mid, periodic, beat, first_radius) for beat in beats_ms]
-    confident = [onset - beat for (onset, rise), beat in zip(first_pass, beats_ms) if rise >= CONFIDENT_RISE]
-    lag = float(np.median(confident)) if confident else 0.0
+    if fixed_lag is None:
+        coarse = _align_lag(_onset_strength(low, mid, periodic), beats_ms, beat_period_ms)
+        nearby = [_vowel_onset(low, mid, periodic, beat + coarse, 2 * ALIGN_TOLERANCE_MS) for beat in beats_ms]
+        offsets = [onset - beat for (onset, rise), beat in zip(nearby, beats_ms) if rise >= CONFIDENT_RISE]
+        lag = float(np.median(offsets)) if offsets else coarse
+    else:
+        lag = fixed_lag
 
-    vowels: list[tuple[float, float]] = [
-        _vowel_onset(low, mid, periodic, beat + lag, second_radius) for beat in beats_ms
-    ]
     noise = float(np.percentile(total, 10))
+    quiet = (total < noise + 3.0).astype(float)
+    vowels: list[tuple[float, float]] = [
+        _vowel_onset(
+            low, mid, periodic, beat + lag, second_radius,
+            latest=onset is not None,
+            quiet=quiet if onset in SONORANTS else None,
+        )
+        for beat, (onset, _) in zip(beats_ms, parts)
+    ]
     duration_ms = _ms(len(low))
 
     boundaries: list[TokenBoundary] = []
@@ -274,31 +339,59 @@ def take_stem(index: int, tokens: list[str]) -> str:
     return _stem(index, tokens)
 
 
+def process_take(
+    session: Path,
+    layer: str,
+    index: int,
+    tokens: list[str],
+    beat_period: float,
+    overrides: dict,
+) -> tuple[str, float, list[TokenBoundary]] | None:
+    stem = take_stem(index, tokens)
+    wav = session / layer / f"{stem}.wav"
+    info = wav.with_suffix(".json")
+    if not wav.is_file() or not info.is_file():
+        return None
+    take = json.loads(info.read_text(encoding="utf-8"))
+    audio, sample_rate = read_wav(wav)
+    click = take.get("click", True)
+    lag, boundaries = detect_take(audio, sample_rate, list(tokens), take["beats_ms"], beat_period, click)
+    manual = overrides.get(f"{layer}/{wav.name}", {})
+    shifts = [
+        float(change["vowel_ms"]) - boundaries[int(key)].vowel_ms
+        for key, change in manual.items()
+        if 0 <= int(key) < len(boundaries) and "vowel_ms" in change
+    ]
+    if shifts and abs(float(np.median(shifts))) > MANUAL_SHIFT_MS:
+        lag, boundaries = detect_take(
+            audio, sample_rate, list(tokens), take["beats_ms"], beat_period, click,
+            fixed_lag=lag + float(np.median(shifts)),
+        )
+    return wav.name, lag, _apply_overrides(boundaries, manual)
+
+
+def _load_overrides(session: Path) -> dict:
+    path = session / "boundaries_manual.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
 def build_session_oto(session: Path) -> dict:
     session = session.expanduser().resolve()
     meta = json.loads((session / "session.json").read_text(encoding="utf-8"))
     beat_period = 60000.0 / meta["bpm"]
-    overrides_path = session / "boundaries_manual.json"
-    overrides = json.loads(overrides_path.read_text(encoding="utf-8")) if overrides_path.exists() else {}
+    overrides = _load_overrides(session)
 
     report: dict = {"layers": {}, "flagged": 0, "tokens": 0}
     for layer in meta["layers"]:
         lines: list[str] = []
         takes: list[dict] = []
         for index, tokens in enumerate(meta["lines"]):
-            stem = take_stem(index, tokens)
-            wav = session / layer / f"{stem}.wav"
-            info = wav.with_suffix(".json")
-            if not wav.is_file() or not info.is_file():
+            result = process_take(session, layer, index, list(tokens), beat_period, overrides)
+            if result is None:
                 continue
-            take = json.loads(info.read_text(encoding="utf-8"))
-            audio, sample_rate = read_wav(wav)
-            lag, boundaries = detect_take(
-                audio, sample_rate, list(tokens), take["beats_ms"], beat_period, take.get("click", True)
-            )
-            boundaries = _apply_overrides(boundaries, overrides.get(f"{layer}/{wav.name}", {}))
-            lines.extend(oto_lines(wav.name, boundaries))
-            takes.append(asdict(TakeBoundaries(wav.name, layer, lag, tuple(boundaries))))
+            name, lag, boundaries = result
+            lines.extend(oto_lines(name, boundaries))
+            takes.append(asdict(TakeBoundaries(name, layer, lag, tuple(boundaries))))
             report["tokens"] += len(boundaries)
             report["flagged"] += sum(1 for item in boundaries if item.flags and item.flags != ("manual",))
         (session / layer / "oto.ini").write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
@@ -307,3 +400,15 @@ def build_session_oto(session: Path) -> dict:
         json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     return report
+
+
+def take_boundaries(session: Path, key: str) -> list[TokenBoundary]:
+    session = session.expanduser().resolve()
+    meta = json.loads((session / "session.json").read_text(encoding="utf-8"))
+    layer, _, name = key.partition("/")
+    for index, tokens in enumerate(meta["lines"]):
+        if f"{take_stem(index, tokens)}.wav" == name:
+            result = process_take(session, layer, index, list(tokens), 60000.0 / meta["bpm"], _load_overrides(session))
+            if result is not None:
+                return result[2]
+    raise ValueError("unknown recording")

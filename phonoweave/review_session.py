@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from .adapt import adapt, recorded_everything
-from .auto_oto import build_session_oto
+from .auto_oto import build_session_oto, take_boundaries
 from .probe import probe_lines, write_probe_session
 
 
@@ -24,22 +24,32 @@ def review_items(session: Path, show_all: bool = False) -> dict:
             for token in take["tokens"]:
                 flags = list(token["flags"])
                 if show_all or (flags and flags != ["manual"]):
-                    items.append(
-                        {
-                            "key": key,
-                            "layer": layer,
-                            "wav": take["wav"],
-                            "index": token["index"],
-                            "syllable": token["syllable"],
-                            "onset": token["onset"],
-                            "consonant_ms": token["consonant_ms"],
-                            "vowel_ms": token["vowel_ms"],
-                            "end_ms": token["end_ms"],
-                            "beat_ms": token["beat_ms"],
-                            "flags": flags,
-                        }
-                    )
+                    items.append(_token_item(layer, take["wav"], token))
     return {"tokens": report["tokens"], "items": items}
+
+
+def _token_item(layer: str, wav: str, token: dict) -> dict:
+    return {
+        "key": f"{layer}/{wav}",
+        "layer": layer,
+        "wav": wav,
+        "index": token["index"],
+        "syllable": token["syllable"],
+        "onset": token["onset"],
+        "consonant_ms": token["consonant_ms"],
+        "vowel_ms": token["vowel_ms"],
+        "end_ms": token["end_ms"],
+        "beat_ms": token["beat_ms"],
+        "flags": list(token["flags"]),
+    }
+
+
+def take_review(session: Path, key: str) -> list[dict]:
+    from dataclasses import asdict
+
+    layer, _, wav = key.partition("/")
+    wav_for(session, layer, wav)
+    return [_token_item(layer, wav, asdict(token)) for token in take_boundaries(session, key)]
 
 
 def wav_for(session: Path, layer: str, wav: str) -> Path:

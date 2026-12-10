@@ -67,3 +67,26 @@ def test_round_waits_for_boundary_review(tmp_path: Path) -> None:
     if not review_items(tmp_path)["items"]:
         return
     assert run_round(tmp_path)["status"] == "needs_review"
+
+
+def test_a_manual_shift_moves_the_rest_of_the_take(tmp_path: Path) -> None:
+    from phonoweave.review_session import take_review
+
+    build(tmp_path, [["sa", "ba", "ma", "ta", "ka", "la", "pa", "shi"]], layers=(("C4", 262.0),))
+    key = "C4/" + next((tmp_path / "C4").glob("*.wav")).name
+    before = take_review(tmp_path, key)
+    save_boundary(tmp_path, key, 0, before[1]["consonant_ms"], before[1]["vowel_ms"])
+    after = take_review(tmp_path, key)
+    assert after[0]["flags"] == ["manual"]
+    assert all(abs(a["vowel_ms"] - b["vowel_ms"]) < 25 for a, b in zip(after[1:-1], before[2:]))
+
+
+def test_detection_survives_a_large_beat_offset(tmp_path: Path) -> None:
+    lines = [["ning", "kan", "la", "zan", "peng", "dian", "guai", "shun"]]
+    build(tmp_path, lines, layers=(("C4", 262.0),), lag=0.6)
+    truth = json.loads((tmp_path / "truth.json").read_text())
+    key = "C4/" + next((tmp_path / "C4").glob("*.wav")).name
+    from phonoweave.review_session import take_review
+
+    tokens = take_review(tmp_path, key)
+    assert all(abs(t["vowel_ms"] - m["vowel_ms"]) < 25 for t, m in zip(tokens, truth[key]))
