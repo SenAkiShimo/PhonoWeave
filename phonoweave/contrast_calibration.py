@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import combinations
 from typing import Iterable
 
@@ -36,6 +36,7 @@ class CalibratedPair:
     same_threshold: float | None
     distinct_threshold: float | None
     verdict: str
+    leans_same: bool = False
 
 
 def group_by_stratum(items: Iterable[tuple[str, str, np.ndarray]]) -> StrataData:
@@ -140,7 +141,15 @@ def calibrated_pair(
         verdict = "distinct"
     else:
         verdict = "unclear"
-    return CalibratedPair(left, right, len(layers), observed, same, distinct, verdict)
+    leans_same = verdict == "unclear" and observed <= median + margin
+    return CalibratedPair(left, right, len(layers), observed, same, distinct, verdict, leans_same)
+
+
+def settle_unclear(pairs: dict[frozenset, CalibratedPair]) -> dict[frozenset, CalibratedPair]:
+    return {
+        key: replace(pair, verdict="mergeable") if pair.leans_same else pair
+        for key, pair in pairs.items()
+    }
 
 
 def cluster_labels(

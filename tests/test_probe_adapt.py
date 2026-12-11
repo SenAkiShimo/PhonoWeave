@@ -49,3 +49,17 @@ def test_append_round_extends_the_session(tmp_path: Path) -> None:
     ]
     flat = [token for line in lines for token in line]
     assert sum(token in {"zu", "zuo", "zui", "zuan", "zun"} for token in flat) >= 8
+
+
+def test_the_final_list_covers_every_standard_syllable_without_short_lines(tmp_path) -> None:
+    import argparse
+
+    from phonoweave.reclist import UnitMap, build_reclist
+    from phonoweave.reclist_cli import load_syllables
+    from phonoweave.starter import starter_inventory
+
+    syllables = load_syllables(argparse.Namespace(standard_syllables=True, voicebank=tmp_path))
+    texts = {item.text for item in syllables}
+    assert "lo" not in texts and {"yi", "wu", "yu", "ma", "er"} <= texts
+    reclist = build_reclist(syllables, UnitMap(starter_inventory()), 10, 4, 0)
+    assert min(len(line) for line in reclist.lines) >= 3

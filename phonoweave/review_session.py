@@ -129,12 +129,20 @@ def run_round(session: Path, force: bool = False) -> dict:
     output = session / "plan"
     log = io.StringIO()
     with redirect_stdout(log):
-        code = plan_main([str(session), "-o", str(output), "--calibrated", "--finals-from-bank"])
+        code = plan_main(
+            [str(session), "-o", str(output), "--calibrated", "--unclear", "merge", "--standard-syllables"]
+        )
     if code != 0:
         raise ValueError("building the recording list failed")
+    pending = result.pending
+    payload["undecided"] = []
     return {
         **payload,
         "status": "finished",
+        "merged": [text.rsplit(" (", 1)[0] for text, same in zip(pending.descriptions, pending.leans_same) if same],
+        "separate": [
+            text.rsplit(" (", 1)[0] for text, same in zip(pending.descriptions, pending.leans_same) if not same
+        ],
         "reclist": str(output / "reclist.txt"),
         "summary": str(output / "summary.txt"),
         "log": log.getvalue(),

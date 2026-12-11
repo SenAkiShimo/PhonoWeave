@@ -520,6 +520,43 @@ def _prune(
     return kept
 
 
+def _absorb_short(
+    lines: list[list[int]],
+    requirements: Requirements,
+    plan: _Plan,
+    units: UnitMap,
+    max_syllables: int,
+    shortest: int = 3,
+) -> list[list[int]]:
+    def complete(candidate: list[list[int]]) -> bool:
+        coverage = tuple(tuple(plan.syllables[position] for position in line) for line in candidate)
+        return not any(missing_requirements(coverage, requirements, units).values())
+
+    lines = [list(line) for line in lines]
+    changed = True
+    while changed:
+        changed = False
+        for short in sorted(lines, key=len):
+            if len(short) >= shortest:
+                break
+            hosts = sorted((line for line in lines if line is not short), key=len)
+            for host in hosts:
+                if len(host) + len(short) > max_syllables:
+                    continue
+                for joined in (host + short, short + host):
+                    candidate = [line for line in lines if line is not short and line is not host]
+                    candidate.append(joined)
+                    if complete(candidate):
+                        lines = candidate
+                        changed = True
+                        break
+                if changed:
+                    break
+            if changed:
+                break
+    return lines
+
+
 def build_reclist(
     syllables: tuple[Syllable, ...],
     units: UnitMap,
@@ -554,6 +591,7 @@ def build_reclist(
 
     assert best is not None
     best = _prune(best, requirements, plan, units)
+    best = _absorb_short(best, requirements, plan, units, max_syllables)
     result = tuple(tuple(syllables[position] for position in line) for line in best)
     return Reclist(
         lines=result,

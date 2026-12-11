@@ -102,6 +102,13 @@ def main(argv: list[str]) -> int:
         "when every file calls it mergeable",
     )
     parser.add_argument(
+        "--unclear",
+        choices=("split", "merge"),
+        default="split",
+        help="with --calibrated: split keeps pairs the test could not settle apart; merge "
+        "joins them, since no difference was found",
+    )
+    parser.add_argument(
         "--judge-rule",
         choices=("unanimous", "no-objection"),
         default="unanimous",
@@ -160,7 +167,7 @@ def main(argv: list[str]) -> int:
         judges = load_judge_verdicts(args.judge_results or [], rejected)
         inventory, calibrated_notes = apply_calibrated_initials(
             inventory,
-            analyze_context_splits(args.voicebank, seed=args.seed),
+            analyze_context_splits(args.voicebank, seed=args.seed, merge_unclear=args.unclear == "merge"),
             judges,
             args.judge_rule,
         )
@@ -169,7 +176,9 @@ def main(argv: list[str]) -> int:
             for name in rejected
         ]
         syllables, tail_changes = apply_tail_mapping(
-            syllables, tail_mapping(analyze_vowel_tails(args.voicebank, seed=args.seed))
+            syllables, tail_mapping(
+                analyze_vowel_tails(args.voicebank, seed=args.seed, merge_unclear=args.unclear == "merge")
+            )
         )
         calibrated_notes.extend(
             f"VC final {label} -> {target}" for label, target in sorted(tail_changes.items())

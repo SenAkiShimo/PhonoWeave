@@ -15,6 +15,7 @@ from .contrast_calibration import (
     calibrated_pair,
     choose_subsample,
     cluster_labels,
+    settle_unclear,
     group_by_stratum,
 )
 from .bank_audit import classify
@@ -313,7 +314,9 @@ def _grouped_labels(labels) -> list[tuple[str, tuple[str, ...]]]:
     ]
 
 
-def analyze_vowel_tails(root: Path, seed: int = 0, source: str = "auto") -> VowelTailAnalysis:
+def analyze_vowel_tails(
+    root: Path, seed: int = 0, source: str = "auto", merge_unclear: bool = False
+) -> VowelTailAnalysis:
     root = root.expanduser().resolve()
     samples: list[TailSample] = []
     skipped = 0
@@ -339,6 +342,8 @@ def analyze_vowel_tails(root: Path, seed: int = 0, source: str = "auto") -> Vowe
             frozenset((left, right)): calibrated_pair(data, left, right, calibration, rng, comparisons)
             for left, right in combinations(observed, 2)
         }
+        if merge_unclear:
+            pair_results = settle_unclear(pair_results)
         clusters = cluster_labels(observed, pair_results, joinable=frozenset({"mergeable", "untested"}))
         groups.append(
             TailGroupResult(

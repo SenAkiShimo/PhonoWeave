@@ -131,6 +131,11 @@ def add_reclist_arguments(parser: argparse.ArgumentParser) -> None:
         help="use the VC final classes the voicebank itself uses (WAV grouping) "
         "instead of one VC final per syllable final",
     )
+    parser.add_argument(
+        "--standard-syllables",
+        action="store_true",
+        help="cover every standard Mandarin syllable instead of only those found in the recordings",
+    )
     parser.add_argument("--max-syllables", type=int, default=10)
     parser.add_argument("--restarts", type=int, default=40)
     parser.add_argument("--seed", type=int, default=0)
@@ -144,6 +149,10 @@ def add_reclist_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def load_syllables(args: argparse.Namespace) -> tuple[Syllable, ...]:
+    if getattr(args, "standard_syllables", False):
+        from .starter import starter_syllables
+
+        return tuple(item for item in starter_syllables() if item.text != "lo")
     classes = derive_final_classes(args.voicebank) if args.finals_from_bank else None
     syllables = observed_syllables(args.voicebank, classes)
     if classes is not None and syllables:

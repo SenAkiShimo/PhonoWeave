@@ -15,6 +15,7 @@ from .contrast_calibration import (
     calibrated_pair,
     choose_subsample,
     cluster_labels,
+    settle_unclear,
     group_by_stratum,
 )
 from .mandarin import collect_observations, context_for, normalize_alias, structure_for
@@ -135,7 +136,7 @@ def collect_consonant_samples(root: Path) -> tuple[list[ConsonantSample], int]:
     return samples, skipped
 
 
-def analyze_context_splits(root: Path, seed: int = 0) -> ContextSplitAnalysis:
+def analyze_context_splits(root: Path, seed: int = 0, merge_unclear: bool = False) -> ContextSplitAnalysis:
     root = root.expanduser().resolve()
     samples, skipped = collect_consonant_samples(root)
     rng = np.random.default_rng(seed)
@@ -160,6 +161,8 @@ def analyze_context_splits(root: Path, seed: int = 0) -> ContextSplitAnalysis:
             )
             for left, right in combinations(contexts, 2)
         }
+        if merge_unclear:
+            pairs = settle_unclear(pairs)
         clusters = cluster_labels(contexts, pairs)
         bases[base] = BaseContextResult(
             base_unit=base,

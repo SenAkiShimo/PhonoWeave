@@ -22,6 +22,7 @@ class Pending:
     contexts: dict[tuple[str, str], int]
     tails: dict[str, int]
     descriptions: tuple[str, ...]
+    leans_same: tuple[bool, ...] = ()
 
     @property
     def empty(self) -> bool:
@@ -37,6 +38,7 @@ def pending_items(
     need_contexts: dict[tuple[str, str], int] = {}
     need_tails: dict[str, int] = {}
     descriptions: list[str] = []
+    leans: list[bool] = []
     for base, result in sorted(contexts.bases.items()):
         for pair in result.pairs:
             if pair.verdict not in PENDING:
@@ -45,6 +47,7 @@ def pending_items(
             for label in (left, right):
                 need_contexts[(base, label)] = tokens_per_context
             descriptions.append(f"{base}: {left} vs {right} ({pair.verdict})")
+            leans.append(pair.leans_same)
     for group in tails.groups:
         for pair in group.pairs:
             if pair.verdict not in PENDING:
@@ -52,7 +55,8 @@ def pending_items(
             for label in (pair.left, pair.right):
                 need_tails[label] = tokens_per_tail
             descriptions.append(f"VC final {pair.left} vs {pair.right} ({pair.verdict})")
-    return Pending(need_contexts, need_tails, tuple(descriptions))
+            leans.append(pair.leans_same)
+    return Pending(need_contexts, need_tails, tuple(descriptions), tuple(leans))
 
 
 def _rounds(meta: dict) -> list[dict]:
