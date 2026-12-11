@@ -361,7 +361,9 @@ def oto_entries(
             continue
         offset = max(nxt.consonant_ms - VC_LEAD_MS, item.vowel_ms + 50.0)
         preutter = nxt.consonant_ms - offset
-        entry(f"{tail_of(item)} {consonant}", offset, preutter + 30.0, nxt.vowel_ms, preutter, 30.0, item, nxt)
+        end = max(nxt.vowel_ms, nxt.consonant_ms + 40.0)
+        fixed = min(preutter + 30.0, end - offset)
+        entry(f"{tail_of(item)} {consonant}", offset, fixed, end, preutter, 30.0, item, nxt)
 
     last = boundaries[-1]
     offset = max(last.end_ms - VC_LEAD_MS, last.vowel_ms + 50.0)

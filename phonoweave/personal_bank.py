@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .auto_oto import TokenBoundary, _load_overrides, oto_entries, process_take
 from .final_table import standard_final_class
+from .oto_review import load_manual, parse_line
 from .prefixmap import midi_to_note, note_to_midi
 
 SUFFIX = {"i_series": "y", "u_series": "w", "v_series": "v", "rounded": "w", "front": "y"}
@@ -81,6 +82,14 @@ def _subbanks(layers: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _manual_line(manual: dict, layer: str, line: str, folder: Path) -> str:
+    entry = parse_line(line)
+    replacement = manual["lines"].get(f"{layer}/{entry['alias']}") if entry else None
+    if replacement and (folder / replacement.split("=", 1)[0]).is_file():
+        return replacement
+    return line
+
+
 def export_bank(session: Path, name: str = "PhonoWeave") -> dict:
     session = session.expanduser().resolve()
     meta = json.loads((session / "session.json").read_text(encoding="utf-8"))
@@ -102,6 +111,7 @@ def export_bank(session: Path, name: str = "PhonoWeave") -> dict:
             return None
         return aliases[info["connection"]]
 
+    manual = load_manual(session)
     output = session / "voicebank"
     if output.exists():
         shutil.rmtree(output)
@@ -125,6 +135,7 @@ def export_bank(session: Path, name: str = "PhonoWeave") -> dict:
                 if alias not in best or rank < best[alias][0]:
                     best[alias] = (rank, line)
         lines = [line for _, line in sorted(best.values(), key=lambda pair: pair[1])]
+        lines = [_manual_line(manual, layer, line, folder) for line in lines]
         (folder / "oto.ini").write_text("\n".join(lines) + "\n", encoding="utf-8")
         report["layers"][layer] = len(lines)
         report["unchecked"] += [

@@ -28,6 +28,8 @@ from .calibration_protocol import live_calibration_protocol
 from .gui_model import GuiAnalysisSnapshot, analyze_for_gui
 from .gui_page_remake import HTML
 from .profile import profile_yaml
+from .oto_page import HTML as OTO_HTML
+from .oto_review import oto_items, save_entry
 from .review_page import HTML as REVIEW_HTML
 from .review_session import (
     list_sessions,
@@ -264,6 +266,9 @@ class _Handler(BaseHTTPRequestHandler):
         if path == "/review":
             self._send_bytes(REVIEW_HTML.encode("utf-8"), "text/html; charset=utf-8")
             return
+        if path == "/oto":
+            self._send_bytes(OTO_HTML.encode("utf-8"), "text/html; charset=utf-8")
+            return
         if path == "/api/review/wav":
             try:
                 query = parse_qs(parsed.query)
@@ -408,7 +413,7 @@ class _Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 self._json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
             return
-        if path in {"/api/probe/session", "/api/review/items", "/api/review/save", "/api/review/take", "/api/adapt", "/api/session/options"}:
+        if path in {"/api/probe/session", "/api/review/items", "/api/review/save", "/api/review/take", "/api/adapt", "/api/session/options", "/api/oto/items", "/api/oto/save"}:
             try:
                 payload = self._read_json()
                 if path == "/api/probe/session":
@@ -429,6 +434,10 @@ class _Handler(BaseHTTPRequestHandler):
                     raise ValueError("no active recording session")
                 if path == "/api/review/items":
                     self._json(review_items(session_dir, bool(payload.get("all", False))))
+                elif path == "/api/oto/items":
+                    self._json(oto_items(session_dir))
+                elif path == "/api/oto/save":
+                    self._json(save_entry(session_dir, payload))
                 elif path == "/api/session/options":
                     self._json({"options": set_options(session_dir, payload)})
                 elif path == "/api/review/take":
