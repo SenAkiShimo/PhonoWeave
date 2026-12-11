@@ -6,7 +6,6 @@ using OpenUtau.Api;
 using OpenUtau.Classic;
 using OpenUtau.Core;
 using OpenUtau.Core.Ustx;
-using OpenUtau.Plugin.Builtin;
 using Serilog;
 
 namespace PhonoWeave.OpenUtauPlugin {

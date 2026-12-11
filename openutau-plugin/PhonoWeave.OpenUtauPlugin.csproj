@@ -12,10 +12,6 @@
       <Private>false</Private>
       <ExcludeAssets>runtime</ExcludeAssets>
     </ProjectReference>
-    <ProjectReference Include="$(OpenUtauSource)/OpenUtau.Plugin.Builtin/OpenUtau.Plugin.Builtin.csproj">
-      <Private>false</Private>
-      <ExcludeAssets>runtime</ExcludeAssets>
-    </ProjectReference>
   </ItemGroup>
 
 </Project>
