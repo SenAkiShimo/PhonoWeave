@@ -301,36 +301,56 @@ def _fmt(value: float) -> str:
 
 
 def oto_lines(wav: str, boundaries: list[TokenBoundary]) -> list[str]:
-    lines = []
+    return [line for _, line, _ in oto_entries(wav, boundaries)]
 
-    def entry(alias: str, offset: float, consonant: float, end: float, preutter: float, overlap: float) -> None:
+
+def _standard_tail(item: TokenBoundary) -> str:
+    return standard_final_class(item.onset or "", item.final)
+
+
+def _plain_onset(item: TokenBoundary) -> str | None:
+    return item.onset
+
+
+def oto_entries(
+    wav: str,
+    boundaries: list[TokenBoundary],
+    tail_of=_standard_tail,
+    consonant_of=_plain_onset,
+) -> list[tuple[str, str, tuple[TokenBoundary, ...]]]:
+    entries: list[tuple[str, str, tuple[TokenBoundary, ...]]] = []
+
+    def entry(alias, offset, consonant, end, preutter, overlap, *tokens) -> None:
         offset = max(offset, 0.0)
-        lines.append(
+        line = (
             f"{wav}={alias},{_fmt(offset)},{_fmt(consonant)},{_fmt(-(end - offset))},"
             f"{_fmt(preutter)},{_fmt(overlap)}"
         )
+        entries.append((alias, line, tokens))
 
     for item in boundaries:
         offset = max(item.consonant_ms - (LEAD_MS if item.index == 0 else 10.0), 0.0)
         preutter = item.vowel_ms - offset
         end = max(item.end_ms - CV_TAIL_GUARD_MS, item.vowel_ms + 50.0)
         if item.index == 0:
-            entry(f"- {item.syllable}", offset, preutter + 40.0, end, preutter, 0.0)
-        entry(item.syllable, offset, preutter + 40.0, end, preutter, min(30.0, preutter / 3))
+            entry(f"- {item.syllable}", offset, preutter + 40.0, end, preutter, 0.0, item)
+        entry(item.syllable, offset, preutter + 40.0, end, preutter, min(30.0, preutter / 3), item)
 
     for item, nxt in zip(boundaries, boundaries[1:]):
-        if nxt.onset is None:
+        consonant = consonant_of(nxt)
+        if consonant is None:
             continue
-        tail = standard_final_class(item.onset or "", item.final)
         offset = max(nxt.consonant_ms - VC_LEAD_MS, item.vowel_ms + 50.0)
         preutter = nxt.consonant_ms - offset
-        entry(f"{tail} {nxt.onset}", offset, preutter + 30.0, nxt.vowel_ms, preutter, 30.0)
+        entry(f"{tail_of(item)} {consonant}", offset, preutter + 30.0, nxt.vowel_ms, preutter, 30.0, item, nxt)
 
     last = boundaries[-1]
-    tail = standard_final_class(last.onset or "", last.final)
     offset = max(last.end_ms - VC_LEAD_MS, last.vowel_ms + 50.0)
-    entry(f"{tail} R", offset, last.end_ms - offset + 20.0, last.end_ms + 100.0, last.end_ms - offset, 30.0)
-    return lines
+    entry(
+        f"{tail_of(last)} R", offset, last.end_ms - offset + 20.0, last.end_ms + 100.0,
+        last.end_ms - offset, 30.0, last,
+    )
+    return entries
 
 
 def take_stem(index: int, tokens: list[str]) -> str:

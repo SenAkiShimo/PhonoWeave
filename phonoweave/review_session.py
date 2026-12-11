@@ -99,10 +99,66 @@ def list_sessions(root: Path) -> list[dict]:
                 "recorded": done,
                 "total": total,
                 "rounds": len(loaded.get("rounds") or [1]),
-                "finished": (directory / "plan" / "reclist.txt").is_file(),
+                "finished": (directory / "voicebank" / "presamp.ini").is_file(),
             }
         )
     return sessions
+
+
+DROPPED = ("er",)
+
+
+def _final_round(session: Path) -> dict | None:
+    meta = json.loads((session / "session.json").read_text(encoding="utf-8"))
+    return next((block for block in meta.get("rounds", []) if block.get("final")), None)
+
+
+def _plan_remaining(session: Path) -> list[list[str]]:
+    from .plan_cli import main as plan_main
+
+    meta = json.loads((session / "session.json").read_text(encoding="utf-8"))
+    output = session / "plan"
+    output.mkdir(parents=True, exist_ok=True)
+    recorded = output / "recorded.txt"
+    recorded.write_text("\n".join("_".join(line) for line in meta["lines"]) + "\n", encoding="utf-8")
+    log = io.StringIO()
+    with redirect_stdout(log):
+        code = plan_main(
+            [
+                str(session), "-o", str(output), "--calibrated", "--unclear", "merge",
+                "--standard-syllables", "--skip-zero-vc", "--recorded", str(recorded),
+                "--drop", *DROPPED,
+            ]
+        )
+    if code != 0:
+        raise ValueError("building the recording list failed")
+    text = (output / "reclist.txt").read_text(encoding="utf-8")
+    return [line.split("_") for line in text.split() if line]
+
+
+def _append_final(session: Path, lines: list[list[str]]) -> None:
+    path = session / "session.json"
+    meta = json.loads(path.read_text(encoding="utf-8"))
+    rounds = meta.get("rounds") or [{"round": 1, "first_line": 0, "lines": len(meta["lines"])}]
+    rounds.append(
+        {"round": len(rounds) + 1, "first_line": len(meta["lines"]), "lines": len(lines), "final": True}
+    )
+    meta["lines"].extend(lines)
+    meta["rounds"] = rounds
+    path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _bank(session: Path) -> dict:
+    from .personal_bank import export_bank
+
+    report = export_bank(session)
+    return {
+        "status": "bank",
+        "folder": report["folder"],
+        "guide": str(Path(report["folder"]) / "拆音说明.md"),
+        "entries": report["layers"],
+        "unchecked": len(report["unchecked"]),
+    }
 
 
 def run_round(session: Path, force: bool = False) -> dict:
@@ -114,6 +170,8 @@ def run_round(session: Path, force: bool = False) -> dict:
         unchecked = review_items(session)["items"]
         if unchecked:
             return {"status": "needs_review", "flagged": len(unchecked)}
+    if _final_round(session) is not None:
+        return _bank(session)
     result = adapt(session)
     payload = {
         "round": result.round,
@@ -124,26 +182,22 @@ def run_round(session: Path, force: bool = False) -> dict:
     if result.new_lines:
         return {**payload, "status": "next_round"}
 
-    from .plan_cli import main as plan_main
-
-    output = session / "plan"
-    log = io.StringIO()
-    with redirect_stdout(log):
-        code = plan_main(
-            [str(session), "-o", str(output), "--calibrated", "--unclear", "merge", "--standard-syllables"]
-        )
-    if code != 0:
-        raise ValueError("building the recording list failed")
     pending = result.pending
     payload["undecided"] = []
-    return {
-        **payload,
-        "status": "finished",
+    settled = {
         "merged": [text.rsplit(" (", 1)[0] for text, same in zip(pending.descriptions, pending.leans_same) if same],
         "separate": [
             text.rsplit(" (", 1)[0] for text, same in zip(pending.descriptions, pending.leans_same) if not same
         ],
-        "reclist": str(output / "reclist.txt"),
-        "summary": str(output / "summary.txt"),
-        "log": log.getvalue(),
+    }
+    lines = _plan_remaining(session)
+    if not lines:
+        return {**payload, **settled, **_bank(session)}
+    _append_final(session, lines)
+    return {
+        **payload,
+        **settled,
+        "status": "final_round",
+        "new_lines": len(lines),
+        "reclist": str(session / "plan" / "reclist.txt"),
     }

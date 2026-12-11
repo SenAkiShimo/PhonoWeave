@@ -38,6 +38,25 @@ from .synthesis_inventory import (
 )
 
 
+def _recorded_lines(path: Path | None) -> list[list[str]] | None:
+    if path is None:
+        return None
+    return [line.split("_") for line in path.read_text(encoding="utf-8").split() if line]
+
+
+def syllable_units(syllables, units) -> dict[str, dict[str, str | None]]:
+    return {
+        item.text: {
+            "onset": item.onset or None,
+            "final": item.final,
+            "tail": item.tail,
+            "initial": units.unit(item, "initial"),
+            "connection": units.connection(item),
+        }
+        for item in syllables
+    }
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="phonoweave plan")
     parser.add_argument("voicebank", type=Path)
@@ -102,6 +121,19 @@ def main(argv: list[str]) -> int:
         "when every file calls it mergeable",
     )
     parser.add_argument(
+        "--recorded",
+        type=Path,
+        metavar="FILE",
+        help="lines already recorded (one per line, syllables joined by _); what they "
+        "cover is left out of the new list",
+    )
+    parser.add_argument("--drop", nargs="+", default=[], metavar="SYLLABLE", help="syllables to leave out")
+    parser.add_argument(
+        "--skip-zero-vc",
+        action="store_true",
+        help="do not record vowel connections into syllables without an initial",
+    )
+    parser.add_argument(
         "--unclear",
         choices=("split", "merge"),
         default="split",
@@ -132,7 +164,7 @@ def main(argv: list[str]) -> int:
             "--transition-evidence or --single-layer-evidence"
         )
 
-    syllables = load_syllables(args)
+    syllables = tuple(item for item in load_syllables(args) if item.text not in set(args.drop))
     if not syllables:
         print("No Mandarin syllables recognized in the voicebank.", file=sys.stderr)
         return 1
@@ -202,10 +234,17 @@ def main(argv: list[str]) -> int:
             args.seed,
             args.unresolved,
             args.stop_vc,
+            _recorded_lines(args.recorded),
+            args.skip_zero_vc,
         )
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1
+
+    (directory / "syllable_units.json").write_text(
+        json.dumps(syllable_units(syllables, compiled.units), ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
 
     audit = audit_bank(args.voicebank)
     audit_path = directory / "bank_audit.txt"

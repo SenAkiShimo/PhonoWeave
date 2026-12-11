@@ -210,6 +210,36 @@ def build_requirements(
     )
 
 
+def recorded_coverage(
+    lines: Iterable[Iterable[str]],
+    syllables: tuple[Syllable, ...],
+    units: UnitMap,
+) -> Requirements:
+    by_text = {item.text: item for item in syllables}
+    cv: set[tuple[str, str]] = set()
+    vc: set[tuple[str, str]] = set()
+    start: set[str] = set()
+    end: set[str] = set()
+    for line in lines:
+        items = [by_text.get(text) for text in line]
+        for index, item in enumerate(items):
+            if item is None:
+                continue
+            role = "initial" if index == 0 else "internal"
+            cv.add((item.text, units.unit(item, role)))
+            if index == 0:
+                start.add(units.unit(item, "initial"))
+            elif items[index - 1] is not None:
+                vc.add((items[index - 1].tail, units.connection(item)))
+        if items and items[-1] is not None:
+            end.add(items[-1].tail)
+    return Requirements(frozenset(cv), frozenset(vc), frozenset(start), frozenset(end))
+
+
+def zero_onset_connections(syllables: tuple[Syllable, ...]) -> frozenset[tuple[str, str]]:
+    return frozenset((item.tail, ZERO_ONSET) for item in syllables)
+
+
 def lower_bound(requirements: Requirements, max_syllables: int) -> int:
     return max(
         math.ceil(len(requirements.vc) / (max_syllables - 1)),
@@ -335,9 +365,15 @@ def _plan(
     nodes = count + len(final_names)
     source, sink = nodes, nodes + 1
 
+    needed = [
+        any((item.text, units.unit(item, role)) in requirements.cv for role in _ROLES)
+        for item in syllables
+    ]
     out_bound = [0] * nodes
     in_bound = [0] * nodes
     for position, item in enumerate(syllables):
+        if not needed[position]:
+            continue
         tail = unit_ids[internal[position]]
         head = final_ids[item.tail]
         out_bound[tail] += 1
@@ -374,9 +410,9 @@ def _plan(
     adjacency: list[list[list[int]]] = [[] for _ in range(nodes)]
     for position, edge in enumerate(syllable_edges):
         item = syllables[position]
-        adjacency[unit_ids[internal[position]]].append(
-            [final_ids[item.tail], 1 + network.flow_on(edge), position]
-        )
+        multiplicity = needed[position] + network.flow_on(edge)
+        if multiplicity:
+            adjacency[unit_ids[internal[position]]].append([final_ids[item.tail], multiplicity, position])
     for (final, unit), edge in connection_edges.items():
         multiplicity = (1 if (final, unit) in requirements.vc else 0) + network.flow_on(edge)
         if multiplicity:
@@ -564,6 +600,7 @@ def build_reclist(
     restarts: int = 40,
     seed: int = 0,
     waived_vc: frozenset[tuple[str, str]] = frozenset(),
+    covered: Requirements | None = None,
 ) -> Reclist:
     if max_syllables < 2:
         raise ValueError("max_syllables must be at least 2")
@@ -571,6 +608,15 @@ def build_reclist(
         raise ValueError("no syllables to cover")
 
     requirements = build_requirements(syllables, units, waived_vc)
+    if covered is not None:
+        requirements = Requirements(
+            requirements.cv - covered.cv,
+            requirements.vc - covered.vc,
+            requirements.start - covered.start,
+            requirements.end - covered.end,
+        )
+        if not any((requirements.cv, requirements.vc, requirements.start, requirements.end)):
+            return Reclist(lines=(), requirements=requirements, lower_bound=0, max_syllables=max_syllables)
     plan = _plan(syllables, units, requirements)
     bound = lower_bound(requirements, max_syllables)
 

@@ -102,3 +102,15 @@ def test_saved_boundaries_come_back_after_reloading(tmp_path: Path) -> None:
     items = [x for x in review_items(tmp_path, show_all=True)["items"] if x["key"] == key and x["index"] == 3]
     assert items[0]["vowel_ms"] == round(first["vowel_ms"] + 13, 1)
     assert items[0]["flags"] == ["manual"]
+
+
+def test_consonant_aliases_follow_the_split() -> None:
+    from phonoweave.personal_bank import consonant_aliases
+
+    units = {
+        "la": {"onset": "l", "connection": "l_i_series_other"},
+        "lu": {"onset": "l", "connection": "l_u_series"},
+        "ba": {"onset": "b", "connection": "b"},
+        "ya": {"onset": None, "connection": "0"},
+    }
+    assert consonant_aliases(units) == {"l_i_series_other": "l", "l_u_series": "lw", "b": "b"}

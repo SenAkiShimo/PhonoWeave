@@ -14,6 +14,8 @@ from .reclist import (
     UnitMap,
     build_reclist,
     missing_requirements,
+    recorded_coverage,
+    zero_onset_connections,
     observed_syllables,
     reclist_report,
 )
@@ -23,6 +25,9 @@ from .synthesis_inventory import (
     build_synthesis_inventory,
     load_synthesis_inventory,
 )
+
+
+BARE_SYLLABLES = ("a", "o", "e", "ai", "ei", "ao", "ou", "an", "en", "ang", "eng")
 
 
 @dataclass(frozen=True)
@@ -47,23 +52,25 @@ def compile_reclist(
     seed: int = 0,
     unresolved: str = "collapse",
     stop_vc: str = "shared",
+    recorded: list[list[str]] | None = None,
+    skip_zero_vc: bool = False,
 ) -> CompiledReclist:
     collapse = unresolved == "collapse"
     shared = STOP_ONSETS if stop_vc == "shared" else frozenset()
+    waived = zero_onset_connections(syllables) if skip_zero_vc else frozenset()
+
+    def build(units: UnitMap) -> Reclist:
+        covered = recorded_coverage(recorded, syllables, units) if recorded else None
+        return build_reclist(syllables, units, max_syllables, restarts, seed, waived, covered)
+
     units = UnitMap(inventory, collapse_unresolved=collapse, shared_connection=shared)
-    reclist = build_reclist(syllables, units, max_syllables, restarts, seed)
+    reclist = build(units)
     missing = missing_requirements(reclist.lines, reclist.requirements, units)
     if any(missing.values()):
         raise ValueError(f"coverage check failed: {missing}")
 
-    baseline = build_reclist(syllables, UnitMap(None), max_syllables, restarts, seed)
-    alternative = build_reclist(
-        syllables,
-        UnitMap(inventory, collapse_unresolved=not collapse, shared_connection=shared),
-        max_syllables,
-        restarts,
-        seed,
-    )
+    baseline = build(UnitMap(None))
+    alternative = build(UnitMap(inventory, collapse_unresolved=not collapse, shared_connection=shared))
     alternative_mode = "split" if collapse else "collapse"
 
     output = output.expanduser().resolve()
@@ -150,9 +157,14 @@ def add_reclist_arguments(parser: argparse.ArgumentParser) -> None:
 
 def load_syllables(args: argparse.Namespace) -> tuple[Syllable, ...]:
     if getattr(args, "standard_syllables", False):
+        from .final_table import standard_final_class
         from .starter import starter_syllables
 
-        return tuple(item for item in starter_syllables() if item.text != "lo")
+        bare = tuple(
+            Syllable(final, "", final, standard_final_class("", final))
+            for final in BARE_SYLLABLES
+        )
+        return tuple(item for item in starter_syllables() if item.text != "lo") + bare
     classes = derive_final_classes(args.voicebank) if args.finals_from_bank else None
     syllables = observed_syllables(args.voicebank, classes)
     if classes is not None and syllables:

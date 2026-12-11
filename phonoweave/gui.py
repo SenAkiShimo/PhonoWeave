@@ -441,7 +441,7 @@ class _Handler(BaseHTTPRequestHandler):
                     self._json({"saved": True})
                 else:
                     result = run_round(session_dir, bool(payload.get("force", False)))
-                    if result.get("status") == "next_round":
+                    if result.get("status") in {"next_round", "final_round"}:
                         result["session"] = load_supplement_session(session_dir)
                     self._json(result)
             except (ValueError, KeyError, json.JSONDecodeError) as exc:

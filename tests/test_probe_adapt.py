@@ -60,6 +60,6 @@ def test_the_final_list_covers_every_standard_syllable_without_short_lines(tmp_p
 
     syllables = load_syllables(argparse.Namespace(standard_syllables=True, voicebank=tmp_path))
     texts = {item.text for item in syllables}
-    assert "lo" not in texts and {"yi", "wu", "yu", "ma", "er"} <= texts
+    assert "lo" not in texts and {"yi", "wu", "yu", "ma", "er", "a", "ai", "ou"} <= texts
     reclist = build_reclist(syllables, UnitMap(starter_inventory()), 10, 4, 0)
     assert min(len(line) for line in reclist.lines) >= 3
