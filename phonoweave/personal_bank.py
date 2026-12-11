@@ -200,6 +200,9 @@ def guide(units, aliases, vowels, consonants, report, layers, multi) -> str:
         "| 结尾 | `a R` | 前一个音的韵尾收到静音 |",
         "",
         "VC 里前半是韵尾类别，后半是辅音条目名，下面两张表列出了它们分别对应哪些音节。",
+        "查两个字中间用哪个 VC：在「韵尾类别」表里找前一个字，在「辅音条目」表里找后一个字，"
+        "把两个名字用空格连起来。比如 yue guang：yue 属于哪一类就写哪一类，guang 的辅音条目是 g，"
+        "合起来就是「那一类 g」。",
         "",
     ]
     out += ["## 辅音条目", ""]
@@ -232,12 +235,12 @@ def guide(units, aliases, vowels, consonants, report, layers, multi) -> str:
         "",
         "测下来结尾听不出差别的韵母合成一类，共用同一套 VC 和结尾条目：",
         "",
-        "| 类别 | 包含的韵母 | 例 |",
+        "| 类别 | 包含的韵母 | 音节 |",
         "|---|---|---|",
     ]
     for tail, items in sorted(vowels.items()):
         finals = sorted({units[text]["final"] for text in items})
-        out.append(f"| `{tail}` | {'、'.join(finals)} | {'、'.join(items[:5])} |")
+        out.append(f"| `{tail}` | {'、'.join(finals)} | {'、'.join(items)} |")
     out += [
         "",
         "## oto 参数是怎么定的",
