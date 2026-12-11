@@ -105,6 +105,25 @@ def list_sessions(root: Path) -> list[dict]:
     return sessions
 
 
+OPTIONS = ("drop_er", "skip_zero_vc", "glides_as_vowels")
+
+
+def _options(session: Path) -> dict:
+    meta = json.loads((session / "session.json").read_text(encoding="utf-8"))
+    return {key: bool(meta.get("options", {}).get(key)) for key in OPTIONS}
+
+
+def set_options(session: Path, options: dict) -> dict:
+    session = session.expanduser().resolve()
+    path = session / "session.json"
+    meta = json.loads(path.read_text(encoding="utf-8"))
+    current = meta.get("options", {})
+    current.update({key: bool(value) for key, value in options.items() if key in OPTIONS})
+    meta["options"] = current
+    path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return _options(session)
+
+
 def _final_round(session: Path) -> dict | None:
     meta = json.loads((session / "session.json").read_text(encoding="utf-8"))
     return next((block for block in meta.get("rounds", []) if block.get("final")), None)
@@ -123,6 +142,8 @@ def _plan_remaining(session: Path, options: dict) -> list[list[str]]:
         "--standard-syllables", "--recorded", str(recorded),
     ]
     argv.append("--skip-zero-vc" if options.get("skip_zero_vc") else "--split-zero-vc")
+    if not options.get("glides_as_vowels"):
+        argv.append("--glide-onsets")
     if options.get("drop_er"):
         argv += ["--drop", "er"]
     log = io.StringIO()
@@ -188,7 +209,7 @@ def run_round(session: Path, force: bool = False, options: dict | None = None) -
             text.rsplit(" (", 1)[0] for text, same in zip(pending.descriptions, pending.leans_same) if not same
         ],
     }
-    options = {key: bool((options or {}).get(key)) for key in ("drop_er", "skip_zero_vc")}
+    options = {**_options(session), **{key: bool((options or {}).get(key)) for key in ("drop_er", "skip_zero_vc")}}
     lines = _plan_remaining(session, options)
     if not lines:
         return {**payload, **settled, **_bank(session)}

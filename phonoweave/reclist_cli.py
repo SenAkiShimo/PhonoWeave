@@ -167,7 +167,15 @@ def load_syllables(args: argparse.Namespace) -> tuple[Syllable, ...]:
             Syllable(final, "", final, standard_final_class("", final))
             for final in BARE_SYLLABLES
         )
-        return tuple(item for item in starter_syllables() if item.text != "lo") + bare
+        standard = tuple(item for item in starter_syllables() if item.text != "lo")
+        if getattr(args, "glide_onsets", False):
+            from dataclasses import replace
+
+            standard = tuple(
+                replace(item, onset=item.text[0]) if not item.onset and item.text[0] in "yw" else item
+                for item in standard
+            )
+        return standard + bare
     classes = derive_final_classes(args.voicebank) if args.finals_from_bank else None
     syllables = observed_syllables(args.voicebank, classes)
     if classes is not None and syllables:

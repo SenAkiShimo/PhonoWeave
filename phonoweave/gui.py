@@ -35,6 +35,7 @@ from .review_session import (
     review_items,
     run_round,
     save_boundary,
+    set_options,
     take_review,
     wav_for,
 )
@@ -407,7 +408,7 @@ class _Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 self._json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
             return
-        if path in {"/api/probe/session", "/api/review/items", "/api/review/save", "/api/review/take", "/api/adapt"}:
+        if path in {"/api/probe/session", "/api/review/items", "/api/review/save", "/api/review/take", "/api/adapt", "/api/session/options"}:
             try:
                 payload = self._read_json()
                 if path == "/api/probe/session":
@@ -428,6 +429,8 @@ class _Handler(BaseHTTPRequestHandler):
                     raise ValueError("no active recording session")
                 if path == "/api/review/items":
                     self._json(review_items(session_dir, bool(payload.get("all", False))))
+                elif path == "/api/session/options":
+                    self._json({"options": set_options(session_dir, payload)})
                 elif path == "/api/review/take":
                     self._json({"tokens": take_review(session_dir, str(payload.get("key", "")))})
                 elif path == "/api/review/save":

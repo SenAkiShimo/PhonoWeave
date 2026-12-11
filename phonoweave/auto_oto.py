@@ -23,7 +23,8 @@ ALIGN_RANGE_MS = 1500.0
 ALIGN_TOLERANCE_MS = 40.0
 MANUAL_SHIFT_MS = 20.0
 LATEST_PEAK_RATIO = 0.5
-SONORANTS = {"m", "n", "l", "r"}
+SONORANTS = {"m", "n", "l", "r", "y", "w"}
+GLIDES = {"y", "w"}
 LABIAL_O = {"b", "p", "m", "f"}
 
 CONSONANT_MS = {
@@ -34,6 +35,7 @@ CONSONANT_MS = {
     "z": (40, 100, 220), "zh": (40, 100, 220), "j": (40, 100, 220),
     "c": (60, 140, 260), "ch": (60, 140, 260), "q": (60, 140, 260),
     "m": (30, 80, 200), "n": (30, 80, 200), "l": (20, 60, 160),
+    "y": (30, 70, 180), "w": (30, 70, 180),
 }
 
 
@@ -71,6 +73,16 @@ def syllable_parts(token: str) -> tuple[str | None, str]:
     if structure.onset in LABIAL_O and structure.final == "o":
         return structure.onset, "uo"
     return structure.onset, structure.final
+
+
+def glide_onset(token: str) -> str | None:
+    token = token.lower()
+    return token[0] if token[:1] in GLIDES else None
+
+
+def session_glides(session: Path) -> bool:
+    meta = json.loads((session / "session.json").read_text(encoding="utf-8"))
+    return not meta.get("options", {}).get("glides_as_vowels", False)
 
 
 def _envelopes(
@@ -203,9 +215,15 @@ def detect_take(
     beat_period_ms: float,
     click: bool = True,
     fixed_lag: float | None = None,
+    glides: bool = False,
 ) -> tuple[float, list[TokenBoundary]]:
     low, mid, total, periodic = _envelopes(audio, sample_rate)
     parts = [syllable_parts(token) for token in tokens]
+    if glides:
+        parts = [
+            (glide_onset(token), final) if onset is None and glide_onset(token) else (onset, final)
+            for token, (onset, final) in zip(tokens, parts)
+        ]
     second_radius = SECOND_SEARCH_MS if click else 0.35 * beat_period_ms
 
     if fixed_lag is None:
@@ -281,13 +299,14 @@ def _apply_overrides(boundaries: list[TokenBoundary], overrides: dict) -> list[T
     for item in boundaries:
         change = overrides.get(str(item.index))
         if change:
+            vowel = float(change.get("vowel_ms", item.vowel_ms))
+            consonant = float(change.get("consonant_ms", item.consonant_ms))
+            flags: tuple[str, ...] = ("manual",)
+            if item.onset in GLIDES and consonant >= vowel:
+                consonant = vowel - (item.vowel_ms - item.consonant_ms)
+                flags = ("glide_unmarked",)
             item = TokenBoundary(
-                **{
-                    **asdict(item),
-                    "consonant_ms": float(change.get("consonant_ms", item.consonant_ms)),
-                    "vowel_ms": float(change.get("vowel_ms", item.vowel_ms)),
-                    "flags": ("manual",),
-                }
+                **{**asdict(item), "consonant_ms": consonant, "vowel_ms": vowel, "flags": flags}
             )
         output.append(item)
     for index in range(len(output) - 1):
@@ -375,7 +394,10 @@ def process_take(
     take = json.loads(info.read_text(encoding="utf-8"))
     audio, sample_rate = read_wav(wav)
     click = take.get("click", True)
-    lag, boundaries = detect_take(audio, sample_rate, list(tokens), take["beats_ms"], beat_period, click)
+    glides = session_glides(session)
+    lag, boundaries = detect_take(
+        audio, sample_rate, list(tokens), take["beats_ms"], beat_period, click, glides=glides
+    )
     manual = overrides.get(f"{layer}/{wav.name}", {})
     shifts = [
         float(change["vowel_ms"]) - boundaries[int(key)].vowel_ms
@@ -385,7 +407,7 @@ def process_take(
     if shifts and abs(float(np.median(shifts))) > MANUAL_SHIFT_MS:
         lag, boundaries = detect_take(
             audio, sample_rate, list(tokens), take["beats_ms"], beat_period, click,
-            fixed_lag=lag + float(np.median(shifts)),
+            fixed_lag=lag + float(np.median(shifts)), glides=glides,
         )
     return wav.name, lag, _apply_overrides(boundaries, manual)
 

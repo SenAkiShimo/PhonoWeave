@@ -73,13 +73,13 @@ pickC:'红线：辅音开始',pickV:'蓝线：元音开始',playCv:'播放音节
 keys:'<b>1</b>/<b>2</b> 选红线/蓝线　<b>←</b><b>→</b> 移动 5 毫秒（按住 <b>Shift</b> 为 1 毫秒）　<b>空格</b> 播放音节　<b>V</b> 从蓝线播放　在图上<b>点右键</b>或按<b>回车</b> 确认并下一个　<b>Backspace</b> 上一个　在图上按住鼠标拖动，就会拖离按下位置最近的那条线。你缩放好的视图大小会一直保留。<br>红线放在辅音刚开始（频谱上出现噪声或爆破的地方）；蓝线放在元音刚开始（频谱上出现清晰横带的地方，也就是对齐拍点的位置）。从蓝线播放时应该只听到元音。',
 lengths:(c)=>`辅音长 ${c} 毫秒`,summary:(n,m)=>`共 ${m} 个音节，其中 ${n} 个需要确认。`,summaryAll:(m)=>`共 ${m} 个音节。`,
 none:'没有需要确认的切点，可以回到录音页面点"分析这一轮"。',saved:'已保存。',loading:'正在检测切点…',allDone:'这一页都确认完了，可以回到录音页面点"分析这一轮"。',
-flags:{weak_vowel_onset:'元音起点不明显',vowel_far_from_beat:'离拍点较远',consonant_length_clamped:'辅音长度异常',no_metronome:'录音时没有节拍声',manual:'已手动标记'}},
+flags:{weak_vowel_onset:'元音起点不明显',vowel_far_from_beat:'离拍点较远',consonant_length_clamped:'辅音长度异常',no_metronome:'录音时没有节拍声',manual:'已手动标记',glide_unmarked:'y/w 的辅音起点还没标（红线）'}},
 en:{title:'Boundary review',back:'Back to recording',all:'Show all syllables',autoplay:'Play when switching',
 pickC:'Red: consonant start',pickV:'Blue: vowel onset',playCv:'Play syllable',playV:'Play from blue',save:'Confirm and next',prev:'Previous',next:'Next',
 keys:'<b>1</b>/<b>2</b> select red/blue　<b>←</b><b>→</b> move 5 ms (<b>Shift</b>: 1 ms)　<b>Space</b> play syllable　<b>V</b> play from blue　<b>right-click</b> the view or <b>Enter</b>: confirm and next　<b>Backspace</b> previous　Press near a line and drag: you move the line closest to where you pressed. The zoom you set is kept for the next syllables.<br>Put red where the consonant starts (noise or burst appears in the spectrogram) and blue where the vowel starts (clear horizontal bands appear; this is the point aligned to the beat). Playing from blue should sound like the vowel only.',
 lengths:(c)=>`consonant ${c} ms`,summary:(n,m)=>`${m} syllables, ${n} to check.`,summaryAll:(m)=>`${m} syllables.`,
 none:'Nothing to check. Go back to the recording page and analyze the round.',saved:'Saved.',loading:'Detecting boundaries…',allDone:'Everything on this page is confirmed. Go back and analyze the round.',
-flags:{weak_vowel_onset:'unclear vowel onset',vowel_far_from_beat:'far from the beat',consonant_length_clamped:'unusual consonant length',no_metronome:'recorded without metronome sound',manual:'marked by hand'}}};
+flags:{weak_vowel_onset:'unclear vowel onset',vowel_far_from_beat:'far from the beat',consonant_length_clamped:'unusual consonant length',no_metronome:'recorded without metronome sound',manual:'marked by hand',glide_unmarked:'the y/w start (red line) is not marked yet'}}};
 const $=id=>document.getElementById(id);
 let lang=localStorage.getItem('phonoweave.language')||'zh',items=[],done=new Set(),pos=0,ctx=null,buffers={},cur=null,drag=false,active='v',view=null,specCache=null,playing=null;
 const t=k=>T[lang][k];

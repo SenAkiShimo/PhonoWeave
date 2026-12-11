@@ -134,6 +134,11 @@ def main(argv: list[str]) -> int:
         help="do not record vowel connections into syllables without an initial",
     )
     parser.add_argument(
+        "--glide-onsets",
+        action="store_true",
+        help="treat the y and w of y- and w- syllables as initials with their own VC",
+    )
+    parser.add_argument(
         "--split-zero-vc",
         action="store_true",
         help="record vowel connections into syllables without an initial once per group "
