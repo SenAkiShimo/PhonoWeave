@@ -90,3 +90,15 @@ def test_detection_survives_a_large_beat_offset(tmp_path: Path) -> None:
 
     tokens = take_review(tmp_path, key)
     assert all(abs(t["vowel_ms"] - m["vowel_ms"]) < 25 for t, m in zip(tokens, truth[key]))
+
+
+def test_saved_boundaries_come_back_after_reloading(tmp_path: Path) -> None:
+    from phonoweave.review_session import take_review
+
+    build(tmp_path, [["sa", "ba", "ma", "ta", "ka", "la", "pa", "shi"]], layers=(("C4", 262.0),))
+    key = "C4/" + next((tmp_path / "C4").glob("*.wav")).name
+    first = take_review(tmp_path, key)[3]
+    save_boundary(tmp_path, key, 3, first["consonant_ms"] - 7, first["vowel_ms"] + 13)
+    items = [x for x in review_items(tmp_path, show_all=True)["items"] if x["key"] == key and x["index"] == 3]
+    assert items[0]["vowel_ms"] == round(first["vowel_ms"] + 13, 1)
+    assert items[0]["flags"] == ["manual"]

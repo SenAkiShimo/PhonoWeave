@@ -229,6 +229,7 @@ async function confirm_(){
   if(!cur)return;
   try{await api('/api/review/save',{key:cur.item.key,index:cur.item.index,consonant_ms:cur.c,vowel_ms:cur.v});
     done.add(pos);setStatus(t('saved'));
+    if(cur.item.onset)cur.item.consonant_ms=cur.c;cur.item.vowel_ms=cur.v;cur.item.flags=['manual'];
     try{const fresh=await api('/api/review/take',{key:cur.item.key});
       const byIndex=new Map(fresh.tokens.map(x=>[x.index,x]));
       items.forEach((x,i)=>{if(x.key===cur.item.key&&!done.has(i)&&byIndex.has(x.index)){const y=byIndex.get(x.index);
