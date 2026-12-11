@@ -54,6 +54,7 @@ def compile_reclist(
     stop_vc: str = "shared",
     recorded: list[list[str]] | None = None,
     skip_zero_vc: bool = False,
+    zero_groups: bool = False,
 ) -> CompiledReclist:
     collapse = unresolved == "collapse"
     shared = STOP_ONSETS if stop_vc == "shared" else frozenset()
@@ -63,14 +64,16 @@ def compile_reclist(
         covered = recorded_coverage(recorded, syllables, units) if recorded else None
         return build_reclist(syllables, units, max_syllables, restarts, seed, waived, covered)
 
-    units = UnitMap(inventory, collapse_unresolved=collapse, shared_connection=shared)
+    units = UnitMap(inventory, collapse_unresolved=collapse, shared_connection=shared, zero_groups=zero_groups)
     reclist = build(units)
     missing = missing_requirements(reclist.lines, reclist.requirements, units)
     if any(missing.values()):
         raise ValueError(f"coverage check failed: {missing}")
 
-    baseline = build(UnitMap(None))
-    alternative = build(UnitMap(inventory, collapse_unresolved=not collapse, shared_connection=shared))
+    baseline = build(UnitMap(None, zero_groups=zero_groups))
+    alternative = build(
+        UnitMap(inventory, collapse_unresolved=not collapse, shared_connection=shared, zero_groups=zero_groups)
+    )
     alternative_mode = "split" if collapse else "collapse"
 
     output = output.expanduser().resolve()

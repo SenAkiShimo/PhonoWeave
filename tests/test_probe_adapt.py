@@ -63,3 +63,11 @@ def test_the_final_list_covers_every_standard_syllable_without_short_lines(tmp_p
     assert "lo" not in texts and {"yi", "wu", "yu", "ma", "er", "a", "ai", "ou"} <= texts
     reclist = build_reclist(syllables, UnitMap(starter_inventory()), 10, 4, 0)
     assert min(len(line) for line in reclist.lines) >= 3
+
+
+def test_zero_initial_connections_are_grouped_by_their_start() -> None:
+    from phonoweave.reclist import zero_group
+
+    assert [zero_group(text) for text in ("yu", "yue", "ya", "wo", "ai", "ou", "er")] == [
+        "v", "v", "y", "w", "a", "o", "e"
+    ]

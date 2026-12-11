@@ -105,15 +105,12 @@ def list_sessions(root: Path) -> list[dict]:
     return sessions
 
 
-DROPPED = ("er",)
-
-
 def _final_round(session: Path) -> dict | None:
     meta = json.loads((session / "session.json").read_text(encoding="utf-8"))
     return next((block for block in meta.get("rounds", []) if block.get("final")), None)
 
 
-def _plan_remaining(session: Path) -> list[list[str]]:
+def _plan_remaining(session: Path, options: dict) -> list[list[str]]:
     from .plan_cli import main as plan_main
 
     meta = json.loads((session / "session.json").read_text(encoding="utf-8"))
@@ -121,15 +118,16 @@ def _plan_remaining(session: Path) -> list[list[str]]:
     output.mkdir(parents=True, exist_ok=True)
     recorded = output / "recorded.txt"
     recorded.write_text("\n".join("_".join(line) for line in meta["lines"]) + "\n", encoding="utf-8")
+    argv = [
+        str(session), "-o", str(output), "--calibrated", "--unclear", "merge",
+        "--standard-syllables", "--recorded", str(recorded),
+    ]
+    argv.append("--skip-zero-vc" if options.get("skip_zero_vc") else "--split-zero-vc")
+    if options.get("drop_er"):
+        argv += ["--drop", "er"]
     log = io.StringIO()
     with redirect_stdout(log):
-        code = plan_main(
-            [
-                str(session), "-o", str(output), "--calibrated", "--unclear", "merge",
-                "--standard-syllables", "--skip-zero-vc", "--recorded", str(recorded),
-                "--drop", *DROPPED,
-            ]
-        )
+        code = plan_main(argv)
     if code != 0:
         raise ValueError("building the recording list failed")
     text = (output / "reclist.txt").read_text(encoding="utf-8")
@@ -161,7 +159,7 @@ def _bank(session: Path) -> dict:
     }
 
 
-def run_round(session: Path, force: bool = False) -> dict:
+def run_round(session: Path, force: bool = False, options: dict | None = None) -> dict:
     session = session.expanduser().resolve()
     done, total = recorded_everything(session)
     if done < total:
@@ -190,7 +188,8 @@ def run_round(session: Path, force: bool = False) -> dict:
             text.rsplit(" (", 1)[0] for text, same in zip(pending.descriptions, pending.leans_same) if not same
         ],
     }
-    lines = _plan_remaining(session)
+    options = {key: bool((options or {}).get(key)) for key in ("drop_er", "skip_zero_vc")}
+    lines = _plan_remaining(session, options)
     if not lines:
         return {**payload, **settled, **_bank(session)}
     _append_final(session, lines)
@@ -198,6 +197,7 @@ def run_round(session: Path, force: bool = False) -> dict:
         **payload,
         **settled,
         "status": "final_round",
+        "options": options,
         "new_lines": len(lines),
         "reclist": str(session / "plan" / "reclist.txt"),
     }

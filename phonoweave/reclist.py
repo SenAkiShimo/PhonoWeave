@@ -148,8 +148,10 @@ class UnitMap:
         inventory: SynthesisInventory | None = None,
         collapse_unresolved: bool = False,
         shared_connection: frozenset[str] = frozenset(),
+        zero_groups: bool = False,
     ) -> None:
         self.shared_connection = shared_connection
+        self.zero_groups = zero_groups
         self._by_base: dict[str, list[SynthesisUnit]] = {}
         self.collapsed: set[str] = set()
         if inventory is not None:
@@ -165,6 +167,8 @@ class UnitMap:
         """Unit that a preceding VC connects to; shared onsets ignore context splits."""
         if syllable.onset in self.shared_connection:
             return syllable.onset
+        if self.zero_groups and not syllable.onset:
+            return zero_group(syllable.text)
         return self.unit(syllable, "internal")
 
     def unit(self, syllable: Syllable, role: str) -> str:
@@ -188,6 +192,14 @@ class UnitMap:
                     return unit.id
         self.unmapped.add((base, final))
         return base
+
+
+def zero_group(text: str) -> str:
+    if text.startswith("yu"):
+        return "v"
+    if text[0] in "yw":
+        return text[0]
+    return text[0]
 
 
 def build_requirements(
@@ -237,7 +249,8 @@ def recorded_coverage(
 
 
 def zero_onset_connections(syllables: tuple[Syllable, ...]) -> frozenset[tuple[str, str]]:
-    return frozenset((item.tail, ZERO_ONSET) for item in syllables)
+    labels = {ZERO_ONSET} | {zero_group(item.text) for item in syllables if not item.onset}
+    return frozenset((item.tail, label) for item in syllables for label in labels)
 
 
 def lower_bound(requirements: Requirements, max_syllables: int) -> int:

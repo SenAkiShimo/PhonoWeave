@@ -26,10 +26,13 @@ LABEL_ZH = {
 
 def consonant_aliases(units: dict[str, dict]) -> dict[str, str]:
     by_base: dict[str, set[str]] = defaultdict(set)
+    aliases: dict[str, str] = {}
     for info in units.values():
         if info["onset"]:
             by_base[info["onset"]].add(info["connection"])
-    aliases: dict[str, str] = {}
+    for info in units.values():
+        if not info["onset"] and info["connection"] != "0":
+            aliases[info["connection"]] = info["connection"]
     for base, unit_ids in by_base.items():
         used: set[str] = set()
         for unit_id in sorted(unit_ids, key=lambda value: (value != base, value)):
@@ -95,7 +98,7 @@ def export_bank(session: Path, name: str = "PhonoWeave") -> dict:
 
     def consonant_of(item: TokenBoundary) -> str | None:
         info = units.get(item.syllable)
-        if info is None or not info["onset"]:
+        if info is None or info["connection"] not in aliases:
             return None
         return aliases[info["connection"]]
 
@@ -132,7 +135,7 @@ def export_bank(session: Path, name: str = "PhonoWeave") -> dict:
     consonants: dict[str, list[str]] = defaultdict(list)
     for text, info in sorted(units.items()):
         vowels[info["tail"]].append(text)
-        if info["onset"]:
+        if info["connection"] in aliases:
             consonants[aliases[info["connection"]]].append(text)
     presamp = ["[VERSION]", "1.7", "[VOWEL]"]
     presamp += [f"{tail}={tail}={','.join(items)}" for tail, items in sorted(vowels.items())]
@@ -156,8 +159,10 @@ def guide(units, aliases, vowels, consonants, report, layers, multi) -> str:
     split_bases = defaultdict(list)
     for unit_id, alias in aliases.items():
         base = next(info["onset"] for info in units.values() if info["connection"] == unit_id)
-        split_bases[base].append((alias, unit_id))
+        if base:
+            split_bases[base].append((alias, unit_id))
     split_bases = {base: items for base, items in split_bases.items() if len(items) > 1}
+    zero = sorted({info["connection"] for info in units.values() if not info["onset"]} & set(aliases))
 
     out = ["# 拆音说明", ""]
     out += [
@@ -200,8 +205,17 @@ def guide(units, aliases, vowels, consonants, report, layers, multi) -> str:
         out.append("")
     same = sorted(base for base in {info["onset"] for info in units.values() if info["onset"]} if base not in split_bases)
     out += [f"其余声母不分，条目名就是声母本身：{'、'.join(f'`{base}`' for base in same)}。", ""]
+    if zero:
+        out += [
+            "零声母音节（y、w 开头和 a、o、e 开头的）前面的 VC 按开头分组：",
+            "",
+            "| 条目 | 用于 |",
+            "|---|---|",
+        ]
+        out += [f"| `{alias}` | {'、'.join(consonants[alias])} |" for alias in zero]
+    else:
+        out += ["零声母音节（y、w 开头和 a、o、e 开头的）前面没有录 VC，直接用它们的 CV 接上去。"]
     out += [
-        "零声母音节（a、e、o 开头和 y、w 开头的）前面不录 VC，直接用它们的 CV 接上去。",
         "",
         "## 韵尾类别",
         "",

@@ -440,7 +440,9 @@ class _Handler(BaseHTTPRequestHandler):
                     )
                     self._json({"saved": True})
                 else:
-                    result = run_round(session_dir, bool(payload.get("force", False)))
+                    result = run_round(
+                        session_dir, bool(payload.get("force", False)), payload.get("options") or {}
+                    )
                     if result.get("status") in {"next_round", "final_round"}:
                         result["session"] = load_supplement_session(session_dir)
                     self._json(result)

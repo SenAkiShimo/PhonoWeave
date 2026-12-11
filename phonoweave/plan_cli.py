@@ -134,6 +134,12 @@ def main(argv: list[str]) -> int:
         help="do not record vowel connections into syllables without an initial",
     )
     parser.add_argument(
+        "--split-zero-vc",
+        action="store_true",
+        help="record vowel connections into syllables without an initial once per group "
+        "(y, w, yu, and a/o/e) instead of once for all of them",
+    )
+    parser.add_argument(
         "--unclear",
         choices=("split", "merge"),
         default="split",
@@ -236,6 +242,7 @@ def main(argv: list[str]) -> int:
             args.stop_vc,
             _recorded_lines(args.recorded),
             args.skip_zero_vc,
+            args.split_zero_vc and not args.skip_zero_vc,
         )
     except ValueError as error:
         print(error, file=sys.stderr)
