@@ -175,8 +175,8 @@ def test_tail_group_reads_voicebank_labels() -> None:
     from phonoweave.vowel_tail import tail_group
 
     assert tail_group("en0") == "n"
-    assert tail_group("ir") == "i_retroflex"
-    assert tail_group("i0") == "i_dental"
+    assert tail_group("ir") == "i"
+    assert tail_group("i0") == "i"
     assert tail_group("uo") == "o"
     assert tail_group("iao") == "u"
 

@@ -29,11 +29,9 @@ TAIL_GROUPS: dict[str, tuple[str, ...]] = {
     "o": ("o", "uo"),
     "e": ("e",),
     "ê": ("ie", "ve"),
-    "i": ("i", "ai", "ei", "ui", "uai"),
+    "i": ("i", "ai", "ei", "ui", "uai", "i_dental", "i0", "i_retroflex", "ir"),
     "u": ("u", "ou", "iu", "ao", "iao"),
     "v": ("v",),
-    "i_dental": ("i_dental",),
-    "i_retroflex": ("i_retroflex",),
     "n": ("an", "ian", "uan", "van", "en", "in", "un", "vn"),
     "ng": ("ang", "iang", "uang", "eng", "ing", "ong", "iong", "ueng"),
 }
@@ -104,10 +102,6 @@ def tail_group(label: str) -> str:
     known = _group_of(label)
     if known is not None:
         return known
-    if label in {"ir", "i_retroflex"}:
-        return "i_retroflex"
-    if label in {"i0", "i_dental"}:
-        return "i_dental"
     stem = label.rstrip("0123456789")
     if stem == "er":
         return "er"
