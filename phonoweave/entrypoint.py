@@ -424,6 +424,10 @@ def main() -> int:
         from .session_cli import new_main
 
         return new_main(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "merge-banks":
+        from .personal_bank import merge_main
+
+        return merge_main(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "compare-sessions":
         from .compare_sessions import main as compare_main
 

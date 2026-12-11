@@ -151,7 +151,7 @@ def export_bank(session: Path, name: str = "PhonoWeave") -> dict:
     presamp = ["[VERSION]", "1.7", "[VOWEL]"]
     presamp += [f"{tail}={tail}={','.join(items)}" for tail, items in sorted(vowels.items())]
     presamp += ["[CONSONANT]"]
-    presamp += [f"{alias}={','.join(items)}" for alias, items in sorted(consonants.items())]
+    presamp += [f"{alias}={','.join(items)}=1" for alias, items in sorted(consonants.items())]
     (output / "presamp.ini").write_text("\n".join(presamp) + "\n", encoding="utf-8")
     (output / "character.txt").write_text(f"name={name}\n", encoding="utf-8")
     yaml = (
@@ -265,3 +265,75 @@ def guide(units, aliases, vowels, consonants, report, layers, multi) -> str:
             "",
         ]
     return "\n".join(out)
+
+
+PLUGIN_PHONEMIZER = "PhonoWeave.OpenUtauPlugin.PhonoWeaveChineseCVVCPhonemizer"
+
+
+def merge_banks(output: Path, banks: list[Path], name: str = "PhonoWeave") -> dict:
+    folders = []
+    for bank in banks:
+        bank = bank.expanduser().resolve()
+        folder = bank / "voicebank" if (bank / "voicebank" / "presamp.ini").is_file() else bank
+        if not (folder / "presamp.ini").is_file():
+            raise ValueError(f"{bank} has no voicebank: finish that session first")
+        layers = [child for child in folder.iterdir() if (child / "oto.ini").is_file()]
+        if len(layers) != 1:
+            raise ValueError(f"{folder} must hold exactly one pitch")
+        folders.append((folder, layers[0]))
+    names = [layer.name for _, layer in folders]
+    if len(set(names)) != len(names):
+        raise ValueError("two voicebanks have the same pitch")
+    if any(note_to_midi(layer) is None for layer in names):
+        raise ValueError("every pitch folder must be named after a note, such as C4")
+    output = output.expanduser().resolve()
+    if output.exists():
+        shutil.rmtree(output)
+    output.mkdir(parents=True)
+    counts = {}
+    for position, (folder, layer) in enumerate(folders):
+        target = output / layer.name
+        shutil.copytree(layer, target, ignore=shutil.ignore_patterns("oto.ini"))
+        lines = []
+        for line in (layer / "oto.ini").read_text(encoding="utf-8").splitlines():
+            entry = parse_line(line)
+            if entry is None:
+                continue
+            lines.append(line.replace(f"={entry['alias']},", f"={entry['alias']}_{layer.name},", 1))
+        (target / "oto.ini").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        counts[layer.name] = len(lines)
+        presamp = (folder / "presamp.ini").read_text(encoding="utf-8")
+        (output / f"presamp_{layer.name}.ini").write_text(presamp, encoding="utf-8")
+        if position == 0:
+            (output / "presamp.ini").write_text(presamp, encoding="utf-8")
+        guide_file = folder / "拆音说明.md"
+        if guide_file.is_file():
+            shutil.copy2(guide_file, output / f"拆音说明_{layer.name}.md")
+    (output / "character.txt").write_text(f"name={name}\n", encoding="utf-8")
+    yaml = (
+        f"name: {name}\n"
+        "text_file_encoding: utf-8\n"
+        f"default_phonemizer: {PLUGIN_PHONEMIZER}\n"
+    )
+    (output / "character.yaml").write_text(yaml + _subbanks(names), encoding="utf-8")
+    return {"folder": str(output), "entries": counts}
+
+
+def merge_main(argv: list[str]) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(prog="phonoweave merge-banks")
+    parser.add_argument("output", type=Path, help="folder for the combined voicebank")
+    parser.add_argument("banks", type=Path, nargs="+", help="sessions or voicebank folders, one per pitch")
+    parser.add_argument("--name", default="PhonoWeave")
+    args = parser.parse_args(argv)
+    try:
+        result = merge_banks(args.output, args.banks, args.name)
+    except ValueError as error:
+        print(f"error: {error}")
+        return 2
+    print(f"Voicebank: {result['folder']}")
+    for layer, count in result["entries"].items():
+        print(f"  {layer}: {count} entries")
+    print("Needs the PhonoWeave phonemizer plugin (ZH CVVC PW) in OpenUtau.")
+    return 0
