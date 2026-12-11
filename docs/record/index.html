@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PhonoWeave 手机录音</title>
+<style>
+:root{--line:#c9cac6;--ink:#171816;--muted:#60635e;--sel:#1d4f91;--ok:#24653f;--danger:#8d2f2f;--bg:#f4f4f1;--hot:#f3d36b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif;padding:12px 14px 40px}
+h1{font-size:18px;margin:0 0 8px}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0}
+.hint{color:var(--muted);font-size:14px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+button{font:inherit;padding:10px 14px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+button.primary{background:var(--sel);color:#fff;border-color:var(--sel)}
+button.rec{background:var(--danger);color:#fff;border-color:var(--danger);flex:1;font-size:18px;padding:14px}
+button:disabled{opacity:.45}
+.tokens{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.token{font-size:24px;padding:4px 8px;border-radius:6px;background:#f0f0ec;min-width:44px;text-align:center}
+.token.hot{background:var(--hot)}
+.progress{height:6px;background:#e5e5e0;border-radius:3px;overflow:hidden}
+.progress div{height:100%;background:var(--ok)}
+.meter{height:8px;background:#e5e5e0;border-radius:4px;overflow:hidden;flex:1}
+.meter div{height:100%;width:0;background:var(--ok)}
+.meter div.hot{background:var(--danger)}
+.done{color:var(--ok);font-weight:600}
+#status{min-height:22px;color:var(--muted)}
+#status.error{color:var(--danger)}
+audio{width:100%;margin-top:6px}
+ol{padding-left:20px;margin:6px 0}
+</style>
+</head>
+<body>
+<h1>PhonoWeave 手机录音</h1>
+<div id="missing" class="card" hidden>这个页面需要用 PhonoWeave 生成的链接打开。请让发链接给你的人重新发一次完整的链接。</div>
+<div id="app" hidden>
+<div class="card">
+<div class="row"><b id="info"></b></div>
+<div class="progress"><div id="bar"></div></div>
+<div class="hint" id="count"></div>
+<details><summary class="hint">怎么录（第一次请先看）</summary>
+<ol class="hint">
+<li>找一个安静的房间，手机离嘴一拳到一掌远，录的过程中不要换位置。</li>
+<li>最好戴有线耳机听节拍声。没有的话就外放，音量调小一点。蓝牙耳机可能会把麦克风切到耳机上，尽量不用。</li>
+<li>先点「打开麦克风」。每行会先响一下预备拍，之后每一拍唱一个字，黄色高亮的就是当前这个字。整行都用同一个音高唱，不用唱旋律。</li>
+<li>唱错了就点「重录这一行」。全部录完后点「打包发送」，把文件发回给对方。</li>
+<li>中途退出没关系，录过的会保存在这个浏览器里。下次用同一个链接、同一个浏览器打开，可以接着录。</li>
+</ol></details>
+</div>
+<div class="card">
+<div class="row"><button class="primary" id="mic">打开麦克风</button><div class="meter"><div id="level"></div></div></div>
+<div class="row"><label><input type="checkbox" id="metro" checked> 节拍声</label><label><input type="checkbox" id="reftone" checked> 先放一下参考音</label></div>
+</div>
+<div class="card">
+<div class="row"><span id="lineno" class="hint"></span><span id="state"></span></div>
+<div class="tokens" id="tokens"></div>
+<div class="row"><button class="rec" id="record" disabled>录这一行</button></div>
+<div class="row"><button id="prev">上一行</button><button id="next">下一行</button><button id="next-todo">下一个没录的</button></div>
+<audio id="audio" controls hidden></audio>
+</div>
+<div class="card">
+<div class="row"><button class="primary" id="export">打包发送</button><span class="hint" id="export-hint"></span></div>
+<a id="download" hidden></a>
+</div>
+<div id="status"></div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+let task=null,index=0,takes={},stream=null,ctx=null,src=null,analyser=null,proc=null,chunks=[],capStart=null,busy=false,db=null;
+const shown=x=>x.replace(/v/g,'ü');
+function setStatus(s,err=false){$('status').textContent=s;$('status').classList.toggle('error',err)}
+async function decodeTask(){
+  const hash=location.hash.slice(1);if(!hash)return null;
+  const b64=hash.replace(/-/g,'+').replace(/_/g,'/')+'==='.slice((hash.length+3)%4);
+  const bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
+  const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  const raw=JSON.parse(await new Response(stream).text());
+  return {session:raw.s,layer:raw.l,bpm:raw.b,lines:raw.i.map((n,k)=>({index:n,tokens:raw.t[k].split('_')}))};
+}
+function openDb(){
+  return new Promise((resolve,reject)=>{
+    const r=indexedDB.open('phonoweave-phone',1);
+    r.onupgradeneeded=()=>r.result.createObjectStore('takes');
+    r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
+  });
+}
+const keyOf=i=>`${task.session}|${task.layer}|${task.lines[i].index}`;
+function dbPut(key,value){return new Promise((res,rej)=>{const tx=db.transaction('takes','readwrite');tx.objectStore('takes').put(value,key);tx.oncomplete=res;tx.onerror=()=>rej(tx.error)})}
+function dbGet(key){return new Promise((res,rej)=>{const r=db.transaction('takes').objectStore('takes').get(key);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+function render(){
+  const total=task.lines.length,done=Object.keys(takes).length,line=task.lines[index];
+  $('info').textContent=`音高 ${task.layer} · 每分钟 ${task.bpm} 拍`;
+  $('bar').style.width=(100*done/total)+'%';
+  $('count').textContent=done===total?'全部录完了，可以打包发送。':`已录 ${done} / ${total} 行`;
+  $('lineno').textContent=`第 ${index+1} / ${total} 行`;
+  $('state').innerHTML=takes[index]?'<span class="done">✓ 已录</span>':'';
+  $('tokens').innerHTML=line.tokens.map((x,i)=>`<span class="token" id="tok${i}">${shown(x)}</span>`).join('');
+  $('record').textContent=takes[index]?'重录这一行':'录这一行';
+  $('record').disabled=busy||!stream;
+  $('prev').disabled=busy||index===0;$('next').disabled=busy||index===total-1;
+  $('next-todo').disabled=busy||done===total;
+  $('export').disabled=busy||done===0;
+  $('export-hint').textContent=done<total&&done>0?`还有 ${total-done} 行没录，也可以先发已录的部分。`:'';
+  showTake();
+}
+function showTake(){
+  const t=takes[index];
+  if(!t){$('audio').hidden=true;$('audio').removeAttribute('src');return}
+  $('audio').hidden=false;$('audio').src=URL.createObjectURL(t.wav);
+}
+async function enableMic(){
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    ctx=new (window.AudioContext||window.webkitAudioContext)();
+    src=ctx.createMediaStreamSource(stream);analyser=ctx.createAnalyser();analyser.fftSize=1024;src.connect(analyser);
+    meter();$('mic').textContent='麦克风已打开';$('mic').disabled=true;setStatus('');render();
+  }catch(e){setStatus('打不开麦克风：'+e.message+'。请在浏览器设置里允许这个网页使用麦克风。',true)}
+}
+function meter(){
+  const a=new Float32Array(analyser.fftSize);analyser.getFloatTimeDomainData(a);
+  let p=0;for(const v of a)p=Math.max(p,Math.abs(v));
+  $('level').style.width=Math.min(100,p*100)+'%';$('level').classList.toggle('hot',p>0.98);
+  requestAnimationFrame(meter);
+}
+function freqOf(name){
+  const m=/([A-G])([#b]?)(-?\d)$/.exec(name);if(!m)return null;
+  const base={C:0,D:2,E:4,F:5,G:7,A:9,B:11}[m[1]]+(m[2]==='#'?1:m[2]==='b'?-1:0);
+  return 440*Math.pow(2,((Number(m[3])+1)*12+base-69)/12);
+}
+function tone(freq,when,len){
+  const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=freq;
+  g.gain.setValueAtTime(0.0001,when);g.gain.exponentialRampToValueAtTime(0.12,when+0.05);
+  g.gain.setValueAtTime(0.12,when+len-0.08);g.gain.exponentialRampToValueAtTime(0.0001,when+len);
+  o.connect(g);g.connect(ctx.destination);o.start(when);o.stop(when+len+0.02);
+}
+function click(when,accent){
+  if(!$('metro').checked)return;
+  const f=freqOf(task.layer)||880,o=ctx.createOscillator(),g=ctx.createGain();
+  o.type='triangle';o.frequency.value=accent?2*f:f;
+  g.gain.setValueAtTime(0.0001,when);g.gain.exponentialRampToValueAtTime(accent?0.16:0.12,when+0.005);
+  g.gain.exponentialRampToValueAtTime(0.0001,when+0.09);
+  o.connect(g);g.connect(ctx.destination);o.start(when);o.stop(when+0.1);
+}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function startCapture(){
+  chunks=[];capStart=null;proc=ctx.createScriptProcessor(4096,1,1);
+  proc.onaudioprocess=e=>{
+    if(capStart===null)capStart=e.playbackTime-e.inputBuffer.length/ctx.sampleRate;
+    chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+  };
+  src.connect(proc);proc.connect(ctx.destination);
+}
+function stopCapture(){
+  proc.disconnect();src.disconnect(proc);
+  const n=chunks.reduce((a,c)=>a+c.length,0),out=new Float32Array(n);let o=0;
+  for(const c of chunks){out.set(c,o);o+=c.length}return out;
+}
+function encodeWav(samples,sr){
+  const b=new ArrayBuffer(44+samples.length*2),v=new DataView(b);
+  const s=(o,x)=>{for(let i=0;i<x.length;i++)v.setUint8(o+i,x.charCodeAt(i))};
+  s(0,'RIFF');v.setUint32(4,36+samples.length*2,true);s(8,'WAVE');s(12,'fmt ');
+  v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);
+  v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);s(36,'data');v.setUint32(40,samples.length*2,true);
+  let o=44;for(let i=0;i<samples.length;i++,o+=2){const x=Math.max(-1,Math.min(1,samples[i]));v.setInt16(o,x<0?x*32768:x*32767,true)}
+  return new Blob([b],{type:'audio/wav'});
+}
+async function record(){
+  if(busy||!stream)return;busy=true;render();
+  try{
+    await ctx.resume();
+    const f=freqOf(task.layer);
+    if($('reftone').checked&&f){tone(f,ctx.currentTime+0.05,1.2);await sleep(1500)}
+    const line=task.lines[index].tokens,beat=60/task.bpm;
+    startCapture();await sleep(250);
+    const first=ctx.currentTime+0.3,times=[];
+    click(first,true);
+    for(let i=0;i<line.length;i++){const when=first+(i+1)*beat;times.push(when);click(when,i===0)}
+    const end=first+(line.length+2)*beat;click(end,true);
+    await new Promise(resolve=>{
+      const tick=()=>{const now=ctx.currentTime;
+        times.forEach((w,i)=>{const el=$('tok'+i);if(el)el.classList.toggle('hot',now>=w&&now<w+beat)});
+        if(now<end+beat*0.5)requestAnimationFrame(tick);else resolve()};tick();
+    });
+    const samples=stopCapture(),sr=ctx.sampleRate;
+    const take={wav:encodeWav(samples,sr),sample_rate:sr,beats_ms:times.map(w=>Math.round((w-capStart)*1000)),click:$('metro').checked};
+    if(db)await dbPut(keyOf(index),take);takes[index]=take;
+    setStatus('已保存在这个浏览器里。');
+    if(index<task.lines.length-1&&!takes[index+1])index++;
+  }catch(e){setStatus('录音出错：'+e.message,true);try{stopCapture()}catch(_){}}
+  busy=false;render();
+}
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(bytes){let c=0xffffffff;for(let i=0;i<bytes.length;i++)c=CRC[(c^bytes[i])&255]^(c>>>8);return (c^0xffffffff)>>>0}
+function zip(files){
+  const parts=[],central=[];let offset=0;const enc=new TextEncoder();
+  for(const f of files){
+    const name=enc.encode(f.name),data=f.data,crc=crc32(data);
+    const h=new DataView(new ArrayBuffer(30));
+    h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(8,0,true);
+    h.setUint32(14,crc,true);h.setUint32(18,data.length,true);h.setUint32(22,data.length,true);h.setUint16(26,name.length,true);
+    parts.push(h.buffer,name,data);
+    const c=new DataView(new ArrayBuffer(46));
+    c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);
+    c.setUint32(16,crc,true);c.setUint32(20,data.length,true);c.setUint32(24,data.length,true);c.setUint16(28,name.length,true);c.setUint32(42,offset,true);
+    central.push(c.buffer,name);offset+=30+name.length+data.length;
+  }
+  const size=central.reduce((a,x)=>a+(x.byteLength||x.length),0),e=new DataView(new ArrayBuffer(22));
+  e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,size,true);e.setUint32(16,offset,true);
+  return new Blob([...parts,...central,e.buffer],{type:'application/zip'});
+}
+async function exportTakes(){
+  busy=true;render();setStatus('正在打包…');
+  try{
+    const files=[],manifest={session:task.session,layer:task.layer,bpm:task.bpm,takes:[]};
+    for(const [k,t] of Object.entries(takes)){
+      const line=task.lines[Number(k)],name=`take_${String(line.index).padStart(3,'0')}.wav`;
+      files.push({name,data:new Uint8Array(await t.wav.arrayBuffer())});
+      manifest.takes.push({index:line.index,tokens:line.tokens,file:name,sample_rate:t.sample_rate,beats_ms:t.beats_ms,click:t.click});
+    }
+    files.unshift({name:'manifest.json',data:new TextEncoder().encode(JSON.stringify(manifest))});
+    const blob=zip(files),fileName=`phonoweave_${task.session}_${task.layer}.zip`;
+    const file=new File([blob],fileName,{type:'application/zip'});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){
+      try{await navigator.share({files:[file],title:fileName});setStatus('已打开分享，选择要发送的方式即可。');busy=false;render();return}
+      catch(e){if(e.name==='AbortError'){setStatus('');busy=false;render();return}}
+    }
+    const a=$('download');a.href=URL.createObjectURL(blob);a.download=fileName;a.click();
+    setStatus('文件已下载：'+fileName+'。把它发给对方就行。');
+  }catch(e){setStatus('打包失败：'+e.message,true)}
+  busy=false;render();
+}
+$('mic').onclick=enableMic;$('record').onclick=record;$('export').onclick=exportTakes;
+$('prev').onclick=()=>{if(index>0){index--;render()}};
+$('next').onclick=()=>{if(index<task.lines.length-1){index++;render()}};
+$('next-todo').onclick=()=>{for(let k=1;k<=task.lines.length;k++){const j=(index+k)%task.lines.length;if(!takes[j]){index=j;render();return}}};
+(async()=>{
+  try{task=await decodeTask()}catch(e){task=null}
+  if(!task||!task.lines.length){$('missing').hidden=false;return}
+  $('app').hidden=false;
+  try{db=await openDb();for(let i=0;i<task.lines.length;i++){const t=await dbGet(keyOf(i));if(t)takes[i]=t}}
+  catch(e){setStatus('这个浏览器不能保存录音，录完前请不要关闭页面。',true)}
+  const first=task.lines.findIndex((_,i)=>!takes[i]);index=first<0?0:first;
+  render();
+})();
+</script>
+</body>
+</html>

@@ -29,6 +29,7 @@ from .gui_model import GuiAnalysisSnapshot, analyze_for_gui
 from .gui_page_remake import HTML
 from .profile import profile_yaml
 from .oto_page import HTML as OTO_HTML
+from .phone_task import PHONE_PAGE, import_phone_zip, task_url
 from .oto_review import oto_items, save_entry
 from .review_page import HTML as REVIEW_HTML
 from .review_session import (
@@ -266,6 +267,11 @@ class _Handler(BaseHTTPRequestHandler):
         if path == "/review":
             self._send_bytes(REVIEW_HTML.encode("utf-8"), "text/html; charset=utf-8")
             return
+        if path == "/phone":
+            page = Path(__file__).resolve().parent.parent / "docs" / "record" / "index.html"
+            if page.is_file():
+                self._send_bytes(page.read_bytes(), "text/html; charset=utf-8")
+                return
         if path == "/oto":
             self._send_bytes(OTO_HTML.encode("utf-8"), "text/html; charset=utf-8")
             return
@@ -413,7 +419,7 @@ class _Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 self._json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
             return
-        if path in {"/api/probe/session", "/api/review/items", "/api/review/save", "/api/review/take", "/api/adapt", "/api/session/options", "/api/oto/items", "/api/oto/save"}:
+        if path in {"/api/probe/session", "/api/review/items", "/api/review/save", "/api/review/take", "/api/adapt", "/api/session/options", "/api/oto/items", "/api/oto/save", "/api/phone/task"}:
             try:
                 payload = self._read_json()
                 if path == "/api/probe/session":
@@ -434,6 +440,8 @@ class _Handler(BaseHTTPRequestHandler):
                     raise ValueError("no active recording session")
                 if path == "/api/review/items":
                     self._json(review_items(session_dir, bool(payload.get("all", False))))
+                elif path == "/api/phone/task":
+                    self._json(task_url(session_dir, str(payload.get("base") or "") or PHONE_PAGE, payload.get("layer")))
                 elif path == "/api/oto/items":
                     self._json(oto_items(session_dir))
                 elif path == "/api/oto/save":
@@ -472,6 +480,24 @@ class _Handler(BaseHTTPRequestHandler):
                     _STATE.supplement_session_dir = directory
                 self._json(loaded)
             except (ValueError, KeyError, json.JSONDecodeError) as exc:
+                self._json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            except Exception as exc:
+                self._json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
+            return
+        if path == "/api/phone/import":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0:
+                    raise ValueError("empty file")
+                with _STATE_LOCK:
+                    root = _STATE.supplement_root
+                result = import_phone_zip(root, self.rfile.read(min(length, 512 * 1024 * 1024 + 1)))
+                directory = Path(result["session"])
+                loaded = load_supplement_session(directory)
+                with _STATE_LOCK:
+                    _STATE.supplement_session_dir = directory
+                self._json({**loaded, "imported": result["saved"]})
+            except (ValueError, KeyError) as exc:
                 self._json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
             except Exception as exc:
                 self._json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
