@@ -424,6 +424,10 @@ def main() -> int:
         from .session_cli import new_main
 
         return new_main(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "compare-sessions":
+        from .compare_sessions import main as compare_main
+
+        return compare_main(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "adapt":
         from .session_cli import adapt_main
 
