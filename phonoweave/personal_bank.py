@@ -85,6 +85,14 @@ def _subbanks(layers: list[str], switch_at: list[str] | None = None) -> str:
             "  tone_ranges:",
             f"  - {midi_to_note(low)}-{midi_to_note(high)}",
         ]
+    for _, layer in pitched:
+        lines += [
+            f"- color: '{layer}'",
+            "  prefix: ''",
+            f"  suffix: '_{layer}'",
+            "  tone_ranges:",
+            f"  - {midi_to_note(24)}-{midi_to_note(107)}",
+        ]
     return "\n".join(lines) + "\n"
 
 

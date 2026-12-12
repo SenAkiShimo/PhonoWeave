@@ -52,3 +52,11 @@ def test_switch_note_sets_the_ranges() -> None:
 
     text = _subbanks(["C#5", "C4"], ["D5"])
     assert "C1-C#5" in text and "D5-B7" in text
+
+
+def test_every_pitch_is_also_a_voice_color() -> None:
+    from phonoweave.personal_bank import _subbanks
+
+    text = _subbanks(["C4", "C#5"], ["D5"])
+    assert "- color: 'C#5'\n  prefix: ''\n  suffix: '_C#5'\n  tone_ranges:\n  - C1-B7" in text
+    assert text.count("- color: ''") == 2
