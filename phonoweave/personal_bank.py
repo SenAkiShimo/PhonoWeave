@@ -277,6 +277,13 @@ def merge_banks(
     image: Path | None = None,
     portrait: Path | None = None,
 ) -> dict:
+    pictures_in = {}
+    for key, picture in (("image", image), ("portrait", portrait)):
+        if picture is not None:
+            picture = picture.expanduser()
+            if not picture.is_file():
+                raise ValueError(f"{picture} not found")
+            pictures_in[key] = picture
     folders = []
     for bank in banks:
         bank = bank.expanduser().resolve()
@@ -316,12 +323,7 @@ def merge_banks(
         if guide_file.is_file():
             shutil.copy2(guide_file, output / f"拆音说明_{layer.name}.md")
     pictures = {}
-    for key, picture in (("image", image), ("portrait", portrait)):
-        if picture is None:
-            continue
-        picture = picture.expanduser()
-        if not picture.is_file():
-            raise ValueError(f"{picture} not found")
+    for key, picture in pictures_in.items():
         target = f"{key}{picture.suffix.lower()}"
         shutil.copy2(picture, output / target)
         pictures[key] = target

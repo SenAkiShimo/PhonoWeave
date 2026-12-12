@@ -35,3 +35,13 @@ def test_pictures_and_name_are_written(tmp_path: Path) -> None:
     yaml = (out / "character.yaml").read_text(encoding="utf-8")
     assert "name: 离散集" in yaml and "image: image.png" in yaml
     assert (out / "image.png").is_file()
+
+
+def test_a_missing_picture_stops_before_writing(tmp_path: Path) -> None:
+    import pytest
+
+    low = _bank(tmp_path, "C4", "a=a=na")
+    out = tmp_path / "merged"
+    with pytest.raises(ValueError):
+        merge_banks(out, [low], image=tmp_path / "nope.png")
+    assert not out.exists()
