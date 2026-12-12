@@ -45,3 +45,10 @@ def test_a_missing_picture_stops_before_writing(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         merge_banks(out, [low], image=tmp_path / "nope.png")
     assert not out.exists()
+
+
+def test_switch_note_sets_the_ranges() -> None:
+    from phonoweave.personal_bank import _subbanks
+
+    text = _subbanks(["C#5", "C4"], ["D5"])
+    assert "C1-C#5" in text and "D5-B7" in text

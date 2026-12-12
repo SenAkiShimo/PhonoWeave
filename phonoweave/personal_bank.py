@@ -66,12 +66,18 @@ def _round_of(meta: dict) -> list[int]:
     return numbers
 
 
-def _subbanks(layers: list[str]) -> str:
+def _subbanks(layers: list[str], switch_at: list[str] | None = None) -> str:
     pitched = sorted(((note_to_midi(layer), layer) for layer in layers), key=lambda pair: pair[0] or 0)
+    if switch_at:
+        starts = [note_to_midi(note) for note in switch_at]
+        if len(starts) != len(pitched) - 1 or None in starts or starts != sorted(starts):
+            raise ValueError("give one switch note per boundary between pitches, from low to high")
+    else:
+        starts = [(low + high) // 2 + 1 for (low, _), (high, _) in zip(pitched, pitched[1:])]
     lines = ["subbanks:"]
     for position, (midi, layer) in enumerate(pitched):
-        low = 24 if position == 0 else (pitched[position - 1][0] + midi) // 2 + 1
-        high = 107 if position == len(pitched) - 1 else (midi + pitched[position + 1][0]) // 2
+        low = 24 if position == 0 else starts[position - 1]
+        high = 107 if position == len(pitched) - 1 else starts[position] - 1
         lines += [
             "- color: ''",
             "  prefix: ''",
@@ -276,6 +282,7 @@ def merge_banks(
     name: str = "PhonoWeave",
     image: Path | None = None,
     portrait: Path | None = None,
+    switch_at: list[str] | None = None,
 ) -> dict:
     pictures_in = {}
     for key, picture in (("image", image), ("portrait", portrait)):
@@ -299,6 +306,7 @@ def merge_banks(
         raise ValueError("two voicebanks have the same pitch")
     if any(note_to_midi(layer) is None for layer in names):
         raise ValueError("every pitch folder must be named after a note, such as C4")
+    _subbanks(names, switch_at)
     output = output.expanduser().resolve()
     if output.exists():
         shutil.rmtree(output)
@@ -335,7 +343,7 @@ def merge_banks(
         f"default_phonemizer: {PLUGIN_PHONEMIZER}\n"
     )
     yaml += "".join(f"{key}: {target}\n" for key, target in pictures.items())
-    (output / "character.yaml").write_text(yaml + _subbanks(names), encoding="utf-8")
+    (output / "character.yaml").write_text(yaml + _subbanks(names, switch_at), encoding="utf-8")
     return {"folder": str(output), "entries": counts}
 
 
@@ -348,15 +356,22 @@ def merge_main(argv: list[str]) -> int:
     parser.add_argument("--name", default="PhonoWeave")
     parser.add_argument("--image", type=Path, help="avatar picture")
     parser.add_argument("--portrait", type=Path, help="full-body picture shown behind the piano roll")
+    parser.add_argument(
+        "--switch-at",
+        nargs="+",
+        metavar="NOTE",
+        help="lowest note of each higher pitch, e.g. D5; default halfway between the pitches",
+    )
     args = parser.parse_args(argv)
     try:
-        result = merge_banks(args.output, args.banks, args.name, args.image, args.portrait)
+        result = merge_banks(args.output, args.banks, args.name, args.image, args.portrait, args.switch_at)
     except ValueError as error:
         print(f"error: {error}")
         return 2
     print(f"Voicebank: {result['folder']}")
     for layer, count in result["entries"].items():
         print(f"  {layer}: {count} entries")
+    print((Path(result["folder"]) / "character.yaml").read_text(encoding="utf-8").split("subbanks:")[1].strip())
     print("Needs the PresampSwitch phonemizer (ZH CVVC Switch) in OpenUtau:")
     print("  https://github.com/SenAkiShimo/PresampSwitch")
     return 0
