@@ -24,3 +24,14 @@ def test_banks_keep_their_own_scheme_per_pitch(tmp_path: Path) -> None:
     yaml = (out / "character.yaml").read_text()
     assert "suffix: '_C4'" in yaml and "suffix: '_C#5'" in yaml and "ChineseCVVCSwitchPhonemizer" in yaml
     assert (out / "C4" / "x.wav").is_file()
+
+
+def test_pictures_and_name_are_written(tmp_path: Path) -> None:
+    low = _bank(tmp_path, "C4", "a=a=na")
+    head = tmp_path / "head.PNG"
+    head.write_bytes(b"png")
+    out = tmp_path / "merged"
+    merge_banks(out, [low], name="离散集", image=head)
+    yaml = (out / "character.yaml").read_text(encoding="utf-8")
+    assert "name: 离散集" in yaml and "image: image.png" in yaml
+    assert (out / "image.png").is_file()

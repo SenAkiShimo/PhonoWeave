@@ -270,7 +270,13 @@ def guide(units, aliases, vowels, consonants, report, layers, multi) -> str:
 PLUGIN_PHONEMIZER = "PresampSwitch.ChineseCVVCSwitchPhonemizer"
 
 
-def merge_banks(output: Path, banks: list[Path], name: str = "PhonoWeave") -> dict:
+def merge_banks(
+    output: Path,
+    banks: list[Path],
+    name: str = "PhonoWeave",
+    image: Path | None = None,
+    portrait: Path | None = None,
+) -> dict:
     folders = []
     for bank in banks:
         bank = bank.expanduser().resolve()
@@ -309,12 +315,24 @@ def merge_banks(output: Path, banks: list[Path], name: str = "PhonoWeave") -> di
         guide_file = folder / "拆音说明.md"
         if guide_file.is_file():
             shutil.copy2(guide_file, output / f"拆音说明_{layer.name}.md")
-    (output / "character.txt").write_text(f"name={name}\n", encoding="utf-8")
+    pictures = {}
+    for key, picture in (("image", image), ("portrait", portrait)):
+        if picture is None:
+            continue
+        picture = picture.expanduser()
+        if not picture.is_file():
+            raise ValueError(f"{picture} not found")
+        target = f"{key}{picture.suffix.lower()}"
+        shutil.copy2(picture, output / target)
+        pictures[key] = target
+    character = f"name={name}\n" + (f"image={pictures['image']}\n" if "image" in pictures else "")
+    (output / "character.txt").write_text(character, encoding="utf-8")
     yaml = (
         f"name: {name}\n"
         "text_file_encoding: utf-8\n"
         f"default_phonemizer: {PLUGIN_PHONEMIZER}\n"
     )
+    yaml += "".join(f"{key}: {target}\n" for key, target in pictures.items())
     (output / "character.yaml").write_text(yaml + _subbanks(names), encoding="utf-8")
     return {"folder": str(output), "entries": counts}
 
@@ -326,9 +344,11 @@ def merge_main(argv: list[str]) -> int:
     parser.add_argument("output", type=Path, help="folder for the combined voicebank")
     parser.add_argument("banks", type=Path, nargs="+", help="sessions or voicebank folders, one per pitch")
     parser.add_argument("--name", default="PhonoWeave")
+    parser.add_argument("--image", type=Path, help="avatar picture")
+    parser.add_argument("--portrait", type=Path, help="full-body picture shown behind the piano roll")
     args = parser.parse_args(argv)
     try:
-        result = merge_banks(args.output, args.banks, args.name)
+        result = merge_banks(args.output, args.banks, args.name, args.image, args.portrait)
     except ValueError as error:
         print(f"error: {error}")
         return 2
