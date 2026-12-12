@@ -9,6 +9,3 @@ venv/
 build/
 dist/
 *.egg-info/
-openutau-plugin/OpenUtau/
-openutau-plugin/bin/
-openutau-plugin/obj/

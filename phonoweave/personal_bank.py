@@ -267,7 +267,7 @@ def guide(units, aliases, vowels, consonants, report, layers, multi) -> str:
     return "\n".join(out)
 
 
-PLUGIN_PHONEMIZER = "PhonoWeave.OpenUtauPlugin.PhonoWeaveChineseCVVCPhonemizer"
+PLUGIN_PHONEMIZER = "PresampSwitch.ChineseCVVCSwitchPhonemizer"
 
 
 def merge_banks(output: Path, banks: list[Path], name: str = "PhonoWeave") -> dict:
@@ -335,5 +335,6 @@ def merge_main(argv: list[str]) -> int:
     print(f"Voicebank: {result['folder']}")
     for layer, count in result["entries"].items():
         print(f"  {layer}: {count} entries")
-    print("Needs the PhonoWeave phonemizer plugin (ZH CVVC PW) in OpenUtau.")
+    print("Needs the PresampSwitch phonemizer (ZH CVVC Switch) in OpenUtau:")
+    print("  https://github.com/SenAkiShimo/PresampSwitch")
     return 0

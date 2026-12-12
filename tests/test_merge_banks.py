@@ -22,5 +22,5 @@ def test_banks_keep_their_own_scheme_per_pitch(tmp_path: Path) -> None:
     assert "nan" in (out / "presamp_C4.ini").read_text().split("an=an=")[1]
     assert (out / "presamp_C#5.ini").read_text().count("a=a=na,nan") == 1
     yaml = (out / "character.yaml").read_text()
-    assert "suffix: '_C4'" in yaml and "suffix: '_C#5'" in yaml and "PhonoWeaveChineseCVVCPhonemizer" in yaml
+    assert "suffix: '_C4'" in yaml and "suffix: '_C#5'" in yaml and "ChineseCVVCSwitchPhonemizer" in yaml
     assert (out / "C4" / "x.wav").is_file()
