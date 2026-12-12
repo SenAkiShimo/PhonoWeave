@@ -26,7 +26,6 @@ DEFAULT_MODEL = "facebook/wav2vec2-xlsr-53-espeak-cv-ft"
 
 class Judge(Protocol):
     def posteriors(self, audio: np.ndarray, sample_rate: int) -> tuple[np.ndarray, float]:
-        """Frame-wise class probabilities (frames x classes) and frames per second."""
 
 
 class Wav2Vec2Judge:
