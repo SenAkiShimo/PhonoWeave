@@ -34,8 +34,11 @@ def test_task_lists_unrecorded_lines_and_decodes(tmp_path: Path) -> None:
     session = create_session(tmp_path, [("ba", "ma"), ("ni", "hao")], ["C4"], 100)
     payload = task_payload(session)
     assert payload["i"] == [0, 1] and payload["t"] == ["ba_ma", "ni_hao"]
-    packed = base64.urlsafe_b64decode(encode_task(payload) + "==")
+    packed = base64.urlsafe_b64decode(encode_task(payload, compress=True) + "==")
     assert json.loads(zlib.decompress(packed, -15)) == payload
+    plain = encode_task(payload)
+    assert plain[0] == "j"
+    assert json.loads(base64.urlsafe_b64decode(plain[1:] + "==")) == payload
 
 
 def test_import_saves_takes_into_the_named_session(tmp_path: Path) -> None:

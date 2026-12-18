@@ -30,8 +30,10 @@ def task_payload(session: Path, layer: str | None = None) -> dict:
     }
 
 
-def encode_task(payload: dict) -> str:
+def encode_task(payload: dict, compress: bool = False) -> str:
     raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if not compress:
+        return "j" + base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
     compressor = zlib.compressobj(9, zlib.DEFLATED, -15)
     packed = compressor.compress(raw) + compressor.flush()
     return base64.urlsafe_b64encode(packed).decode("ascii").rstrip("=")

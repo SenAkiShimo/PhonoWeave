@@ -71,11 +71,14 @@ let task=null,index=0,takes={},stream=null,ctx=null,src=null,analyser=null,proc=
 const shown=x=>x.replace(/v/g,'ü');
 function setStatus(s,err=false){$('status').textContent=s;$('status').classList.toggle('error',err)}
 async function decodeTask(){
-  const hash=location.hash.slice(1);if(!hash)return null;
+  let hash=location.hash.slice(1);if(!hash)return null;
+  const plain=hash[0]==='j';if(plain)hash=hash.slice(1);
   const b64=hash.replace(/-/g,'+').replace(/_/g,'/')+'==='.slice((hash.length+3)%4);
   const bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
-  const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  const raw=JSON.parse(await new Response(stream).text());
+  let text;
+  if(plain)text=new TextDecoder().decode(bytes);
+  else{const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));text=await new Response(stream).text()}
+  const raw=JSON.parse(text);
   return {session:raw.s,layer:raw.l,bpm:raw.b,lines:raw.i.map((n,k)=>({index:n,tokens:raw.t[k].split('_')}))};
 }
 function openDb(){
