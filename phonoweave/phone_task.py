@@ -88,17 +88,35 @@ def import_phone_zip(root: Path, data: bytes) -> dict:
             info = archive.getinfo(str(take["file"]))
             if info.file_size > MAX_WAV_BYTES:
                 raise ValueError("a recording is too large")
+            audio = archive.read(info)
+            try:
+                existing = take_path(session, layer, index)
+            except ValueError:
+                existing = None
+            if existing is not None:
+                if existing.read_bytes() == audio:
+                    continue
+                _forget_boundaries(session, f"{layer}/{existing.name}")
             save_take(
                 session,
                 layer,
                 index,
-                archive.read(info),
+                audio,
                 int(take["sample_rate"]),
                 [float(value) for value in take["beats_ms"]],
                 bool(take.get("click", True)),
             )
             saved += 1
     return {"session": str(session), "saved": saved}
+
+
+def _forget_boundaries(session: Path, key: str) -> None:
+    path = session / "boundaries_manual.json"
+    if not path.is_file():
+        return
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data.pop(key, None) is not None:
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def export_takes(session: Path, output_dir: Path) -> Path:

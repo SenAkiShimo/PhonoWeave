@@ -72,3 +72,22 @@ def test_a_computer_session_travels_to_the_organizer_and_back(tmp_path: Path) ->
     assert load_session(session)["lines"][-1] == ["shi", "jie"]
     with pytest.raises(ValueError):
         import_lines(singer, {"session": session.name, "lines": [["la"]]})
+
+
+def test_a_second_package_keeps_checked_boundaries_of_unchanged_takes(tmp_path: Path) -> None:
+    from phonoweave.phone_task import export_takes
+    from phonoweave.review_session import save_boundary
+    from phonoweave.supplement_session import save_take
+
+    singer, organizer = tmp_path / "singer", tmp_path / "organizer"
+    session = create_session(singer, [("ba", "ma"), ("ni", "hao")], ["C4"], 100)
+    save_take(session, "C4", 0, _wav(), 16000, [600, 1200], True)
+    organizer.mkdir()
+    import_phone_zip(organizer, export_takes(session, tmp_path / "a").read_bytes())
+    copy = organizer / session.name
+    key = "C4/" + next((copy / "C4").glob("*.wav")).name
+    save_boundary(copy, key, 0, 500.0, 600.0)
+
+    save_take(session, "C4", 1, _wav(), 16000, [600, 1200], True)
+    assert import_phone_zip(organizer, export_takes(session, tmp_path / "b").read_bytes())["saved"] == 1
+    assert key in json.loads((copy / "boundaries_manual.json").read_text())
