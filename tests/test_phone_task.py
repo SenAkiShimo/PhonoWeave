@@ -50,3 +50,25 @@ def test_import_saves_takes_into_the_named_session(tmp_path: Path) -> None:
     assert task_payload(session)["i"] == [0]
     with pytest.raises(ValueError):
         import_phone_zip(tmp_path, _package(session, [{**take, "tokens": ["ni", "ma"]}]))
+
+
+def test_a_computer_session_travels_to_the_organizer_and_back(tmp_path: Path) -> None:
+    from phonoweave.phone_task import export_lines, export_takes, import_lines
+    from phonoweave.supplement_session import save_take
+
+    singer, organizer = tmp_path / "singer", tmp_path / "organizer"
+    session = create_session(singer, [("ba", "ma"), ("ni", "hao")], ["C4"], 100)
+    save_take(session, "C4", 0, _wav(), 16000, [600, 1200], True)
+    package = export_takes(session, tmp_path / "out")
+    organizer.mkdir()
+    assert import_phone_zip(organizer, package.read_bytes())["saved"] == 1
+    copy = organizer / session.name
+    assert load_session(copy)["completed"]["C4"] == [0]
+
+    meta = json.loads((copy / "session.json").read_text())
+    meta["lines"].append(["shi", "jie"])
+    (copy / "session.json").write_text(json.dumps(meta))
+    import_lines(singer, export_lines(copy))
+    assert load_session(session)["lines"][-1] == ["shi", "jie"]
+    with pytest.raises(ValueError):
+        import_lines(singer, {"session": session.name, "lines": [["la"]]})

@@ -29,7 +29,7 @@ from .gui_model import GuiAnalysisSnapshot, analyze_for_gui
 from .gui_page_remake import HTML
 from .profile import profile_yaml
 from .oto_page import HTML as OTO_HTML
-from .phone_task import PHONE_PAGE, import_phone_zip, task_url
+from .phone_task import PHONE_PAGE, export_lines, export_takes, import_lines, import_phone_zip, task_url
 from .oto_review import oto_items, save_entry
 from .review_page import HTML as REVIEW_HTML
 from .review_session import (
@@ -419,7 +419,7 @@ class _Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 self._json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
             return
-        if path in {"/api/probe/session", "/api/review/items", "/api/review/save", "/api/review/take", "/api/adapt", "/api/session/options", "/api/oto/items", "/api/oto/save", "/api/phone/task"}:
+        if path in {"/api/probe/session", "/api/review/items", "/api/review/save", "/api/review/take", "/api/adapt", "/api/session/options", "/api/oto/items", "/api/oto/save", "/api/phone/task", "/api/exchange/takes", "/api/exchange/lines", "/api/exchange/import-lines"}:
             try:
                 payload = self._read_json()
                 if path == "/api/probe/session":
@@ -434,12 +434,25 @@ class _Handler(BaseHTTPRequestHandler):
                         _STATE.supplement_session_dir = directory
                     self._json(load_supplement_session(directory))
                     return
+                if path == "/api/exchange/import-lines":
+                    with _STATE_LOCK:
+                        root = _STATE.supplement_root
+                    directory = import_lines(root, payload)
+                    with _STATE_LOCK:
+                        _STATE.supplement_session_dir = directory
+                    self._json(load_supplement_session(directory))
+                    return
                 with _STATE_LOCK:
                     session_dir = _STATE.supplement_session_dir
                 if session_dir is None:
                     raise ValueError("no active recording session")
                 if path == "/api/review/items":
                     self._json(review_items(session_dir, bool(payload.get("all", False))))
+                elif path == "/api/exchange/takes":
+                    target = export_takes(session_dir, Path.home() / "Downloads")
+                    self._json({"path": str(target)})
+                elif path == "/api/exchange/lines":
+                    self._json(export_lines(session_dir))
                 elif path == "/api/phone/task":
                     self._json(task_url(session_dir, str(payload.get("base") or "") or PHONE_PAGE, payload.get("layer")))
                 elif path == "/api/oto/items":
